@@ -36,9 +36,10 @@ class ApiClient {
         _dio = Dio(
           BaseOptions(
             baseUrl: baseUrl.endsWith('/') ? baseUrl : '$baseUrl/',
-            connectTimeout: const Duration(seconds: 15),
-            receiveTimeout: const Duration(seconds: 20),
-            sendTimeout: const Duration(seconds: 15),
+            // Server free (Render) ngủ khi không dùng, lần gọi đầu cần ~50 giây để thức dậy.
+            connectTimeout: const Duration(seconds: 75),
+            receiveTimeout: const Duration(seconds: 75),
+            sendTimeout: const Duration(seconds: 30),
             headers: const {'Accept': 'application/json'},
           ),
         ) {
@@ -199,7 +200,7 @@ class ApiClient {
         error.type == DioExceptionType.receiveTimeout ||
         error.type == DioExceptionType.sendTimeout) {
       return const ApiException(
-        message: 'Kết nối bị quá thời gian. Vui lòng thử lại.',
+        message: 'Máy chủ phản hồi quá lâu (có thể đang khởi động). Vui lòng thử lại sau ít giây.',
       );
     }
     if (error.type == DioExceptionType.connectionError) {
