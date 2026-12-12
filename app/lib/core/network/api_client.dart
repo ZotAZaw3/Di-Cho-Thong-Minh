@@ -72,6 +72,7 @@ class ApiClient {
   }
 
   static const accessTokenKey = 'smart_grocery_access_token';
+  static const refreshTokenKey = 'smart_grocery_refresh_token';
 
   final FlutterSecureStorage _storage;
   final Dio _dio;
@@ -107,7 +108,10 @@ class ApiClient {
     return _request(() => _dio.delete<dynamic>(path, data: data));
   }
 
-  Future<dynamic> _request(Future<Response<dynamic>> Function() request) async {
+  Future<dynamic> _request(
+    Future<Response<dynamic>> Function() request, {
+    bool retried = false,
+  }) async {
     try {
       final response = await request();
       final body = response.data;
@@ -128,10 +132,39 @@ class ApiClient {
       return envelope.data;
     } on DioException catch (error) {
       final cause = error.error;
-      if (cause is ApiException) throw cause;
-      throw _toApiException(error);
+      final apiError = cause is ApiException ? cause : _toApiException(error);
+      // Access token hết hạn (00011): đổi refresh token lấy token mới rồi gọi lại 1 lần.
+      if (!retried && apiError.code == '00011' && await _refreshSession()) {
+        return _request(request, retried: true);
+      }
+      throw apiError;
     }
   }
+
+  Future<bool>? _refreshing;
+
+  Future<bool> _refreshSession() => _refreshing ??= () async {
+        try {
+          final refresh = await _storage.read(key: refreshTokenKey);
+          if (refresh == null || refresh.isEmpty) return false;
+          final response = await Dio(BaseOptions(baseUrl: _dio.options.baseUrl))
+              .post<dynamic>('user/refresh-token/',
+                  data: {'refreshToken': refresh});
+          final data = response.data is Map ? response.data['data'] : null;
+          final access = data is Map ? data['accessToken']?.toString() : null;
+          if (access == null || access.isEmpty) return false;
+          await _storage.write(key: accessTokenKey, value: access);
+          final next = data['refreshToken']?.toString();
+          if (next != null && next.isNotEmpty) {
+            await _storage.write(key: refreshTokenKey, value: next);
+          }
+          return true;
+        } catch (_) {
+          return false;
+        } finally {
+          _refreshing = null;
+        }
+      }();
 
   // Mỗi API có mã thành công riêng theo tài liệu môn học (00047 đăng nhập,
   // 00287 thêm task...), nên dựa vào HTTP status: server trả 2xx khi thành công,

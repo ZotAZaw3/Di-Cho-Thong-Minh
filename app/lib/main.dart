@@ -9,6 +9,9 @@ import 'features/auth/data/auth_repository.dart';
 import 'features/auth/state/auth_provider.dart';
 import 'features/grocery/data/grocery_repository.dart';
 import 'features/grocery/state/grocery_provider.dart';
+import 'features/admin/data/admin_repository.dart';
+import 'features/group/data/group_repository.dart';
+import 'features/group/state/group_provider.dart';
 import 'features/home/app_shell.dart';
 import 'features/auth/auth_screen.dart';
 
@@ -35,6 +38,12 @@ void main() {
             repository: GroceryRepository(apiClient: apiClient),
           ),
         ),
+        ChangeNotifierProvider(
+          create: (_) => GroupProvider(
+            repository: GroupRepository(apiClient: apiClient),
+          ),
+        ),
+        Provider(create: (_) => AdminRepository(apiClient: apiClient)),
       ],
       child: const SmartGroceryApp(),
     ),

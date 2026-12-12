@@ -12,12 +12,10 @@ class AuthProvider extends ChangeNotifier {
 
   AuthStatus status = AuthStatus.initializing;
   bool isBusy = false;
-  bool isDemoMode = false;
   String? errorMessage;
   Map<String, dynamic> user = const {};
 
   Future<void> restoreSession() async {
-    isDemoMode = false;
     try {
       final token = await _repository.readToken();
       if (token == null || token.isEmpty) {
@@ -46,7 +44,6 @@ class AuthProvider extends ChangeNotifier {
     required String password,
   }) async {
     isBusy = true;
-    isDemoMode = false;
     errorMessage = null;
     notifyListeners();
     try {
@@ -63,17 +60,61 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  void enterDemoMode({String name = 'Khách trải nghiệm'}) {
-    isDemoMode = true;
+  Future<void> register({
+    required String name,
+    required String email,
+    required String password,
+  }) async {
+    isBusy = true;
     errorMessage = null;
-    user = {'name': name};
-    status = AuthStatus.authenticated;
+    notifyListeners();
+    try {
+      await _repository.register(name: name, email: email, password: password);
+      status = AuthStatus.unauthenticated;
+    } catch (error) {
+      errorMessage = error is ApiException
+          ? error.message
+          : 'Đăng ký không thành công: $error';
+    } finally {
+      isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  /// Gửi mã 6 số lên server; lỗi (mã sai, hết hạn...) được ném ra cho màn hình hiển thị.
+  Future<void> verifyEmail({required String email, required String code}) =>
+      _repository.verifyEmail(email: email, code: code);
+
+  Future<void> resendVerificationCode(String email) =>
+      _repository.resendVerificationCode(email: email);
+
+  /// Tải lại hồ sơ (sau khi tạo/rời nhóm, sửa tên...).
+  Future<void> refreshUser() async {
+    user = await _repository.currentUser();
+    notifyListeners();
+  }
+
+  Future<void> updateProfile({required String name, String? username}) async {
+    await _repository.updateProfile(name: name, username: username);
+    await refreshUser();
+  }
+
+  Future<void> changePassword({
+    required String currentPassword,
+    required String newPassword,
+  }) =>
+      _repository.changePassword(
+          currentPassword: currentPassword, newPassword: newPassword);
+
+  Future<void> deleteAccount() async {
+    await _repository.deleteAccount();
+    user = const {};
+    status = AuthStatus.unauthenticated;
     notifyListeners();
   }
 
   Future<void> logout() async {
-    if (!isDemoMode) await _repository.logout();
-    isDemoMode = false;
+    await _repository.logout();
     user = const {};
     errorMessage = null;
     status = AuthStatus.unauthenticated;
@@ -90,4 +131,32 @@ class AuthProvider extends ChangeNotifier {
         .trim();
     return name.isEmpty ? 'Bạn' : name;
   }
+
+  Map<String, dynamic> get group {
+    final value = user['group'];
+    if (value is Map<String, dynamic>) return value;
+    if (value is Map) return Map<String, dynamic>.from(value);
+    return const {};
+  }
+
+  bool get hasGroup => group.isNotEmpty;
+
+  String get username {
+    final value = (user['username'] ?? '').toString().trim();
+    if (value.isNotEmpty) return value;
+    final email = (user['email'] ?? '').toString();
+    return email.contains('@') ? email.substring(0, email.indexOf('@')) : email;
+  }
+
+  bool get isGroupLeader =>
+      (group['role'] ?? user['groupRole'] ?? user['group_role'])
+          ?.toString()
+          .toLowerCase() ==
+      'leader';
+
+  bool get isSystemAdmin =>
+      (user['role'] ?? user['systemRole'] ?? user['system_role'])
+          ?.toString()
+          .toLowerCase() ==
+      'admin';
 }

@@ -2,510 +2,582 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_theme.dart';
-import '../../features/grocery/data/grocery_models.dart';
-import '../../features/grocery/state/grocery_provider.dart';
 import '../../shared/widgets/app_components.dart';
+import '../grocery/data/grocery_models.dart';
+import '../grocery/state/grocery_provider.dart';
 
-class MealsScreen extends StatelessWidget {
+const _mealIcons = {
+  'breakfast': Icons.free_breakfast_outlined,
+  'lunch': Icons.lunch_dining_outlined,
+  'dinner': Icons.dinner_dining_outlined,
+};
+
+class MealsScreen extends StatefulWidget {
   const MealsScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Consumer<GroceryProvider>(
-      builder: (context, grocery, _) {
-        return RefreshIndicator(
-          onRefresh: () async {
-            await Future.wait([grocery.loadMeals(), grocery.loadRecipes()]);
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Bữa ăn & công thức',
-                            style: Theme.of(context).textTheme.headlineSmall),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Lên kế hoạch bữa ăn cho gia đình',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton.filled(
-                    tooltip: 'Cập nhật bữa ăn',
-                    onPressed: grocery.updatingMeal
-                        ? null
-                        : () => _editMeal(context, grocery),
-                    style: IconButton.styleFrom(
-                      backgroundColor: AppColors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.add_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 22),
-              SectionHeading(
-                title: 'Kế hoạch bữa ăn',
-                actionLabel: '${grocery.mealPlans.length} bữa',
-                onAction: () => _editMeal(context, grocery),
-              ),
-              const SizedBox(height: 8),
-              if (grocery.loadingMeals && grocery.mealPlans.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (grocery.mealsError != null &&
-                  grocery.mealPlans.isEmpty)
-                _ErrorPanel(
-                  message: grocery.mealsError!,
-                  onRetry: grocery.loadMeals,
-                )
-              else if (grocery.mealPlans.isEmpty)
-                _EmptyMeals(onAdd: () => _editMeal(context, grocery))
-              else
-                SurfaceCard(
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  child: Column(
-                    children: [
-                      for (var index = 0;
-                          index < grocery.mealPlans.length;
-                          index++) ...[
-                        _MealTile(meal: grocery.mealPlans[index]),
-                        if (index < grocery.mealPlans.length - 1)
-                          const Divider(height: 1),
-                      ],
-                    ],
-                  ),
-                ),
-              if (grocery.mealsError != null &&
-                  grocery.mealPlans.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _ErrorPanel(
-                  message: grocery.mealsError!,
-                  onRetry: grocery.loadMeals,
-                ),
-              ],
-              const SizedBox(height: 24),
-              SectionHeading(
-                title: 'Công thức nấu ăn',
-                actionLabel: '${grocery.recipes.length} món',
-              ),
-              const SizedBox(height: 8),
-              if (grocery.loadingRecipes && grocery.recipes.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(28),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (grocery.recipesError != null &&
-                  grocery.recipes.isEmpty)
-                _ErrorPanel(
-                  message: grocery.recipesError!,
-                  onRetry: grocery.loadRecipes,
-                )
-              else if (grocery.recipes.isEmpty)
-                const _EmptyRecipes()
-              else
-                ...grocery.recipes.map(
-                  (recipe) => Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: _RecipeTile(
-                      recipe: recipe,
-                      isDeleting:
-                          grocery.deletingRecipeIds.contains(recipe.id),
-                      onDelete: () => _deleteRecipe(context, grocery, recipe),
-                    ),
-                  ),
-                ),
-              if (grocery.recipesError != null &&
-                  grocery.recipes.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                _ErrorPanel(
-                  message: grocery.recipesError!,
-                  onRetry: grocery.loadRecipes,
-                ),
-              ],
-              const SizedBox(height: 12),
-              const Text(
-                'Dữ liệu hiển thị từ máy chủ',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 11),
-              ),
-            ],
-          ),
-        );
-      },
-    );
+  State<MealsScreen> createState() => _MealsScreenState();
+}
+
+class _MealsScreenState extends State<MealsScreen> {
+  DateTime _day = DateUtils.dateOnly(DateTime.now());
+
+  DateTime get _weekStart => startOfWeek(_day);
+
+  void _goWeek(int delta) {
+    setState(() => _day = _day.add(Duration(days: 7 * delta)));
+    // Dữ liệu đang tải ±30 ngày quanh một ngày; đi xa hơn thì tải lại quanh tuần mới.
+    context.read<GroceryProvider>().loadMeals(around: _day);
   }
 
-  Future<void> _editMeal(
-    BuildContext context,
-    GroceryProvider grocery,
-  ) async {
-    final formKey = GlobalKey<FormState>();
-    final titleController = TextEditingController();
-    var date = DateTime.now();
-    var mealType = 'Bữa sáng';
-    var submitting = false;
+  @override
+  Widget build(BuildContext context) {
+    final grocery = context.watch<GroceryProvider>();
+    final wide = isWide(context);
+    final weekEnd = _weekStart.add(const Duration(days: 6));
+    final today = DateUtils.dateOnly(DateTime.now());
 
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    final weekNav = Row(children: [
+      IconButton.outlined(
+        tooltip: 'Tuần trước',
+        onPressed: () => _goWeek(-1),
+        icon: const Icon(Icons.chevron_left_rounded),
       ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            22,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 24,
-          ),
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Cập nhật kế hoạch bữa ăn',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 18),
-                TextFormField(
-                  controller: titleController,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên món ăn',
-                    prefixIcon: Icon(Icons.restaurant_menu_rounded),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Nhập tên món ăn'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                DropdownButtonFormField<String>(
-                  initialValue: mealType,
-                  decoration: const InputDecoration(
-                    labelText: 'Bữa ăn',
-                    prefixIcon: Icon(Icons.schedule_rounded),
-                  ),
-                  items: const ['Bữa sáng', 'Bữa trưa', 'Bữa tối', 'Ăn nhẹ']
-                      .map((type) => DropdownMenuItem(
-                            value: type,
-                            child: Text(type),
-                          ))
-                      .toList(),
-                  onChanged: (value) =>
-                      setSheetState(() => mealType = value ?? mealType),
-                ),
-                const SizedBox(height: 12),
-                OutlinedButton.icon(
-                  onPressed: () async {
-                    final picked = await showDatePicker(
-                      context: context,
-                      initialDate: date,
-                      firstDate: DateTime.now(),
-                      lastDate: DateTime.now().add(
-                        const Duration(days: 365),
-                      ),
-                    );
-                    if (picked != null) {
-                      setSheetState(() => date = picked);
-                    }
-                  },
-                  icon: const Icon(Icons.calendar_month_rounded),
-                  label: Text('Ngày: ${_formatDate(date)}'),
-                ),
-                const SizedBox(height: 16),
-                ElevatedButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          if (!formKey.currentState!.validate()) return;
-                          setSheetState(() => submitting = true);
-                          try {
-                            await grocery.updateMealPlan(
-                              title: titleController.text.trim(),
-                              date: _formatDateIso(date),
-                              mealType: mealType,
-                            );
-                            if (sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop();
-                            }
-                          } catch (error) {
-                            if (sheetContext.mounted) {
-                              _showMessage(
-                                sheetContext,
-                                _errorMessage(error),
-                              );
-                            }
-                          } finally {
-                            if (sheetContext.mounted) {
-                              setSheetState(() => submitting = false);
-                            }
-                          }
-                        },
-                  child: submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Lưu kế hoạch'),
-                ),
-              ],
-            ),
-          ),
+      Expanded(
+        child: Text(
+          'Tuần ${dayMonth(_weekStart)} – ${dayMonth(weekEnd)}',
+          textAlign: TextAlign.center,
+          style: Theme.of(context).textTheme.titleMedium,
         ),
       ),
+      IconButton.outlined(
+        tooltip: 'Tuần sau',
+        onPressed: () => _goWeek(1),
+        icon: const Icon(Icons.chevron_right_rounded),
+      ),
+      if (startOfWeek(today) != _weekStart) ...[
+        const SizedBox(width: 6),
+        TextButton(
+          onPressed: () {
+            setState(() => _day = today);
+            grocery.loadMeals(around: today);
+          },
+          child: const Text('Về hôm nay'),
+        ),
+      ],
+    ]);
+
+    return PageBody(
+      onRefresh: () => grocery.loadMeals(around: _day),
+      children: [
+        const PageHeader(
+          title: 'Bữa ăn',
+          subtitle: 'Lên thực đơn cả tuần, chọn món từ công thức hoặc tự gõ',
+        ),
+        weekNav,
+        const SizedBox(height: 12),
+        if (grocery.mealsError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: ErrorPanel(
+                message: grocery.mealsError!,
+                onRetry: () => grocery.loadMeals(around: _day)),
+          ),
+        if (wide)
+          _WeekGrid(weekStart: _weekStart, onAdd: _add, onOpen: _openMeal)
+        else ...[
+          _DayStrip(
+            weekStart: _weekStart,
+            selected: _day,
+            meals: grocery.mealPlans,
+            onSelect: (d) => setState(() => _day = d),
+          ),
+          const SizedBox(height: 16),
+          Text('${friendlyDay(_day)}, ${fullDate(_day)}'
+              .replaceFirst(RegExp(r' \d\d/\d\d,'), ','),
+              style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 10),
+          for (final code in mealLabels.keys) ...[
+            _MealSlot(
+              code: code,
+              meals: _mealsOn(grocery.mealPlans, _day, code),
+              onAdd: () => _add(_day, code),
+              onOpen: _openMeal,
+            ),
+            const SizedBox(height: 12),
+          ],
+        ],
+      ],
     );
-    titleController.dispose();
   }
 
-  Future<void> _deleteRecipe(
-    BuildContext context,
-    GroceryProvider grocery,
-    Recipe recipe,
-  ) async {
-    final shouldDelete = await showDialog<bool>(
+  Future<void> _add(DateTime day, String code) =>
+      showMealForm(context, date: day, mealCode: code);
+
+  Future<void> _openMeal(MealPlan meal) async {
+    final grocery = context.read<GroceryProvider>();
+    final recipe = grocery.recipeById(meal.recipeId);
+    final action = await showModalBottomSheet<String>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Xóa công thức?'),
-        content: Text('Bạn có chắc muốn xóa "${recipe.name}" không?'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Hủy'),
+      showDragHandle: true,
+      constraints: const BoxConstraints(maxWidth: 520),
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(
+            title: Text(meal.title,
+                style: const TextStyle(fontWeight: FontWeight.w700)),
+            subtitle: Text(
+                '${meal.mealType} · ${meal.date == null ? '' : fullDate(meal.date!)}'
+                '${meal.servings.isEmpty ? '' : ' · ${meal.servings} phần'}'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.red),
-            child: const Text('Xóa'),
+          if (recipe != null && !meal.cooked)
+            ListTile(
+              leading: const Icon(Icons.local_fire_department_outlined,
+                  color: AppColors.orange),
+              title: const Text('Đã nấu xong'),
+              subtitle: const Text('Trừ nguyên liệu trong tủ lạnh'),
+              onTap: () => Navigator.pop(ctx, 'cook'),
+            ),
+          ListTile(
+            leading: const Icon(Icons.edit_outlined),
+            title: const Text('Đổi món, ngày hoặc bữa'),
+            onTap: () => Navigator.pop(ctx, 'edit'),
           ),
-        ],
+          ListTile(
+            leading: const Icon(Icons.delete_outline, color: AppColors.red),
+            title: const Text('Bỏ khỏi thực đơn'),
+            onTap: () => Navigator.pop(ctx, 'delete'),
+          ),
+        ]),
       ),
     );
-    if (shouldDelete != true || !context.mounted) return;
+    if (!mounted || action == null) return;
     try {
-      await grocery.deleteRecipe(recipe.id);
-      if (context.mounted) _showMessage(context, 'Đã xóa công thức.');
+      switch (action) {
+        case 'cook':
+          await grocery.cookMeal(meal.id);
+          if (mounted) {
+            showToast(context, 'Đã trừ nguyên liệu của ${meal.title}');
+          }
+        case 'edit':
+          await showMealForm(context,
+              date: meal.date ?? _day, mealCode: meal.mealCode, existing: meal);
+        case 'delete':
+          await grocery.deleteMealPlan(meal.id);
+          if (mounted) showToast(context, 'Đã bỏ ${meal.title} khỏi thực đơn');
+      }
     } catch (error) {
-      if (context.mounted) _showMessage(context, _errorMessage(error));
+      if (mounted) showToast(context, errorText(error));
     }
   }
 }
 
-class _MealTile extends StatelessWidget {
-  const _MealTile({required this.meal});
+List<MealPlan> _mealsOn(List<MealPlan> all, DateTime day, String code) => all
+    .where((m) =>
+        m.date != null &&
+        DateUtils.isSameDay(m.date, day) &&
+        m.mealCode == code)
+    .toList();
 
-  final MealPlan meal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.yellowLight,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.restaurant_rounded,
-                color: AppColors.yellow),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(meal.title,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 14)),
-                const SizedBox(height: 4),
-                Text(
-                  [meal.mealType, meal.dateLabel]
-                      .where((value) => value.isNotEmpty)
-                      .join(' · '),
-                  style: const TextStyle(
-                      color: AppColors.muted, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _RecipeTile extends StatelessWidget {
-  const _RecipeTile({
-    required this.recipe,
-    required this.onDelete,
-    required this.isDeleting,
+/// Dải 7 ngày cho điện thoại: thứ, ngày, tháng; chấm xanh nếu đã có món.
+class _DayStrip extends StatelessWidget {
+  const _DayStrip({
+    required this.weekStart,
+    required this.selected,
+    required this.meals,
+    required this.onSelect,
   });
 
-  final Recipe recipe;
-  final VoidCallback onDelete;
-  final bool isDeleting;
+  final DateTime weekStart;
+  final DateTime selected;
+  final List<MealPlan> meals;
+  final ValueChanged<DateTime> onSelect;
 
   @override
   Widget build(BuildContext context) {
-    return SurfaceCard(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Container(
-            width: 42,
-            height: 42,
-            decoration: BoxDecoration(
-              color: AppColors.greenLight,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.menu_book_rounded,
-                color: AppColors.green),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(recipe.name,
-                    style: const TextStyle(
-                        fontWeight: FontWeight.w700, fontSize: 14)),
-                if (recipe.description.isNotEmpty) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    recipe.description,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                        color: AppColors.muted, fontSize: 11),
+    final today = DateUtils.dateOnly(DateTime.now());
+    return Row(children: [
+      for (var i = 0; i < 7; i++)
+        Expanded(
+          child: Builder(builder: (context) {
+            final day = weekStart.add(Duration(days: i));
+            final isSelected = DateUtils.isSameDay(day, selected);
+            final isToday = day == today;
+            final count = meals
+                .where(
+                    (m) => m.date != null && DateUtils.isSameDay(m.date, day))
+                .length;
+            final fg = isSelected ? Colors.white : AppColors.ink;
+            final sub = isSelected ? Colors.white70 : AppColors.muted;
+            return Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Material(
+                color: isSelected ? AppColors.green : Colors.white,
+                borderRadius: BorderRadius.circular(14),
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: () => onSelect(day),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(
+                          color: isToday && !isSelected
+                              ? AppColors.green
+                              : AppColors.border,
+                          width: isToday ? 1.5 : 1),
+                    ),
+                    child: Column(children: [
+                      Text(weekdayShort[i],
+                          style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: sub)),
+                      const SizedBox(height: 2),
+                      Text('${day.day}',
+                          style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: fg)),
+                      Text('Th ${day.month}',
+                          style: TextStyle(fontSize: 10, color: sub)),
+                      const SizedBox(height: 4),
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: count == 0
+                              ? Colors.transparent
+                              : isSelected
+                                  ? Colors.white
+                                  : AppColors.green,
+                        ),
+                      ),
+                    ]),
                   ),
-                ],
-                if (recipe.duration.isNotEmpty) ...[
-                  const SizedBox(height: 5),
-                  Text('⏱ ${recipe.duration}',
-                      style: const TextStyle(
-                          color: AppColors.muted, fontSize: 10)),
-                ],
-              ],
-            ),
-          ),
-          IconButton(
-            tooltip: 'Xóa công thức',
-            onPressed: isDeleting ? null : onDelete,
-            icon: isDeleting
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
-                  )
-                : const Icon(Icons.delete_outline_rounded,
-                    color: AppColors.red),
-          ),
-        ],
-      ),
-    );
+                ),
+              ),
+            );
+          }),
+        ),
+    ]);
   }
 }
 
-class _EmptyMeals extends StatelessWidget {
-  const _EmptyMeals({required this.onAdd});
+/// Một bữa (sáng/trưa/tối) của một ngày: các món + đúng một nút thêm.
+class _MealSlot extends StatelessWidget {
+  const _MealSlot({
+    required this.code,
+    required this.meals,
+    required this.onAdd,
+    required this.onOpen,
+  });
 
+  final String code;
+  final List<MealPlan> meals;
   final VoidCallback onAdd;
+  final ValueChanged<MealPlan> onOpen;
 
   @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 20),
+  Widget build(BuildContext context) => SurfaceCard(
+        padding: const EdgeInsets.fromLTRB(14, 12, 14, 6),
         child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            const Icon(Icons.calendar_month_outlined,
-                size: 36, color: AppColors.muted),
+            Row(children: [
+              Icon(_mealIcons[code], color: AppColors.orange, size: 20),
+              const SizedBox(width: 8),
+              Text(mealLabels[code]!,
+                  style: Theme.of(context).textTheme.titleMedium),
+            ]),
             const SizedBox(height: 8),
-            const Text('Chưa có kế hoạch bữa ăn',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: onAdd,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Lên kế hoạch'),
+            for (final meal in meals)
+              _MealChip(meal: meal, onTap: () => onOpen(meal)),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: onAdd,
+                icon: const Icon(Icons.add_rounded, size: 18),
+                label: Text(meals.isEmpty
+                    ? 'Chọn món cho ${mealLabels[code]!.toLowerCase()}'
+                    : 'Thêm món khác'),
+              ),
             ),
           ],
         ),
-      ),
-    );
-  }
+      );
 }
 
-class _EmptyRecipes extends StatelessWidget {
-  const _EmptyRecipes();
+class _MealChip extends StatelessWidget {
+  const _MealChip(
+      {required this.meal, required this.onTap, this.compact = false});
+
+  final MealPlan meal;
+  final VoidCallback onTap;
+  final bool compact;
 
   @override
-  Widget build(BuildContext context) {
-    return const SurfaceCard(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 18),
-        child: Text(
-          'Chưa có công thức nấu ăn.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.muted),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorPanel extends StatelessWidget {
-  const _ErrorPanel({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      child: Column(
-        children: [
-          Text(message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.red, fontSize: 12)),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Thử lại'),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(bottom: 6),
+        child: Material(
+          color: meal.cooked ? AppColors.greenLight : AppColors.yellowLight,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: onTap,
+            child: Padding(
+              padding: EdgeInsets.symmetric(
+                  horizontal: compact ? 8 : 12, vertical: compact ? 6 : 10),
+              child: Row(children: [
+                if (meal.cooked)
+                  const Padding(
+                    padding: EdgeInsets.only(right: 6),
+                    child: Icon(Icons.check_circle,
+                        size: 16, color: AppColors.green),
+                  ),
+                Expanded(
+                  child: Text(meal.title,
+                      maxLines: compact ? 2 : 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          fontWeight: FontWeight.w600,
+                          fontSize: compact ? 12 : 14)),
+                ),
+                if (!compact && meal.recipeId.isNotEmpty)
+                  const Icon(Icons.menu_book_outlined,
+                      size: 16, color: AppColors.muted),
+              ]),
+            ),
           ),
+        ),
+      );
+}
+
+/// Lưới tuần cho máy tính: 7 cột ngày × 3 hàng bữa.
+class _WeekGrid extends StatelessWidget {
+  const _WeekGrid({
+    required this.weekStart,
+    required this.onAdd,
+    required this.onOpen,
+  });
+
+  final DateTime weekStart;
+  final Future<void> Function(DateTime, String) onAdd;
+  final ValueChanged<MealPlan> onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final meals = context.watch<GroceryProvider>().mealPlans;
+    final today = DateUtils.dateOnly(DateTime.now());
+    return SurfaceCard(
+      padding: const EdgeInsets.all(8),
+      child: Table(
+        columnWidths: const {0: FixedColumnWidth(96)},
+        border: const TableBorder(
+          horizontalInside: BorderSide(color: AppColors.border),
+          verticalInside: BorderSide(color: AppColors.border),
+        ),
+        children: [
+          TableRow(children: [
+            const SizedBox(),
+            for (var i = 0; i < 7; i++)
+              Builder(builder: (context) {
+                final day = weekStart.add(Duration(days: i));
+                final isToday = day == today;
+                return Container(
+                  margin: const EdgeInsets.all(4),
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    color: isToday ? AppColors.green : null,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Column(children: [
+                    Text(weekdayLong[i],
+                        style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: isToday ? Colors.white : AppColors.muted)),
+                    Text(dayMonth(day),
+                        style: TextStyle(
+                            fontWeight: FontWeight.w800,
+                            color: isToday ? Colors.white : AppColors.ink)),
+                  ]),
+                );
+              }),
+          ]),
+          for (final code in mealLabels.keys)
+            TableRow(children: [
+              Padding(
+                padding: const EdgeInsets.all(10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(_mealIcons[code], color: AppColors.orange),
+                    const SizedBox(height: 4),
+                    Text(mealLabels[code]!,
+                        style: const TextStyle(fontWeight: FontWeight.w700)),
+                  ],
+                ),
+              ),
+              for (var i = 0; i < 7; i++)
+                Builder(builder: (context) {
+                  final day = weekStart.add(Duration(days: i));
+                  final cell = _mealsOn(meals, day, code);
+                  return ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 100),
+                    child: Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (final meal in cell)
+                            _MealChip(
+                                meal: meal,
+                                compact: true,
+                                onTap: () => onOpen(meal)),
+                          IconButton(
+                            tooltip:
+                                'Thêm ${mealLabels[code]!.toLowerCase()} ${dayMonth(day)}',
+                            visualDensity: VisualDensity.compact,
+                            color: AppColors.muted,
+                            onPressed: () => onAdd(day, code),
+                            icon: const Icon(Icons.add_rounded, size: 18),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                }),
+            ]),
         ],
       ),
     );
   }
 }
 
-String _formatDate(DateTime date) =>
-    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
+/// Form thêm/sửa món: chọn công thức hoặc gõ tên, chọn bữa và ngày.
+Future<void> showMealForm(
+  BuildContext context, {
+  required DateTime date,
+  String mealCode = 'dinner',
+  MealPlan? existing,
+  Recipe? recipe,
+}) async {
+  final grocery = context.read<GroceryProvider>();
+  final title =
+      TextEditingController(text: existing?.title ?? recipe?.name ?? '');
+  var recipeId = existing?.recipeId ?? recipe?.id ?? '';
+  var code = mealLabels.containsKey(mealCode) ? mealCode : 'dinner';
+  var day = DateUtils.dateOnly(date);
+  var busy = false;
+  final cookable =
+      grocery.suggestions.where((s) => s.canCook).map((s) => s.recipe);
+  final quickPicks = {
+    for (final r in [...cookable, ...grocery.recipes]) r.id: r,
+  }.values.take(8).toList();
 
-String _formatDateIso(DateTime date) =>
-    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-
-String _errorMessage(Object error) =>
-    error.toString().replaceFirst('Exception: ', '');
-
-void _showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  await showAdaptiveForm<void>(
+    context: context,
+    title: existing == null ? 'Thêm món vào thực đơn' : 'Sửa món',
+    builder: (ctx, setState) => Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: title,
+          autofocus: existing == null && recipe == null,
+          onChanged: (_) => setState(() => recipeId = ''),
+          decoration: const InputDecoration(
+            labelText: 'Tên món',
+            hintText: 'Gõ tên hoặc chọn công thức bên dưới',
+            prefixIcon: Icon(Icons.restaurant_menu_rounded),
+          ),
+        ),
+        if (quickPicks.isNotEmpty && existing == null) ...[
+          const SizedBox(height: 10),
+          const Text('Chọn nhanh từ công thức',
+              style: TextStyle(color: AppColors.muted, fontSize: 12)),
+          const SizedBox(height: 6),
+          Wrap(spacing: 6, runSpacing: 6, children: [
+            for (final r in quickPicks)
+              ChoiceChip(
+                label: Text(r.name),
+                selected: recipeId == r.id,
+                onSelected: (_) => setState(() {
+                  recipeId = r.id;
+                  title.text = r.name;
+                }),
+              ),
+          ]),
+        ],
+        const SizedBox(height: 14),
+        SegmentedButton<String>(
+          showSelectedIcon: false,
+          segments: [
+            for (final entry in mealLabels.entries)
+              ButtonSegment(
+                  value: entry.key, label: Text(entry.value)),
+          ],
+          selected: {code},
+          onSelectionChanged: (v) => setState(() => code = v.first),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(
+          onPressed: () async {
+            final picked = await showDatePicker(
+              context: ctx,
+              initialDate: day,
+              firstDate: DateTime.now().subtract(const Duration(days: 60)),
+              lastDate: DateTime.now().add(const Duration(days: 365)),
+            );
+            if (picked != null) setState(() => day = picked);
+          },
+          icon: const Icon(Icons.calendar_month_rounded),
+          label: Text('${friendlyDay(day)} (${fullDate(day)})'),
+        ),
+        const SizedBox(height: 18),
+        FilledButton(
+          onPressed: busy
+              ? null
+              : () async {
+                  final name = title.text.trim();
+                  if (name.isEmpty) {
+                    showToast(ctx, 'Nhập tên món');
+                    return;
+                  }
+                  setState(() => busy = true);
+                  try {
+                    if (existing == null) {
+                      await grocery.createMealPlan(
+                        title: name,
+                        date: isoDate(day),
+                        mealType: code,
+                        recipeId: recipeId,
+                      );
+                    } else {
+                      await grocery.updateMealPlan(
+                        mealId: existing.id,
+                        title: name,
+                        date: isoDate(day),
+                        mealType: code,
+                      );
+                    }
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (context.mounted) {
+                      showToast(context,
+                          'Đã xếp $name vào ${mealLabels[code]!.toLowerCase()}, ${friendlyDay(day).toLowerCase()}');
+                    }
+                  } catch (error) {
+                    if (ctx.mounted) {
+                      setState(() => busy = false);
+                      showToast(ctx, errorText(error));
+                    }
+                  }
+                },
+          child: Text(existing == null ? 'Thêm vào thực đơn' : 'Lưu'),
+        ),
+      ],
+    ),
+  );
+  title.dispose();
 }

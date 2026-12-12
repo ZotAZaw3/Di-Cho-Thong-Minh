@@ -2,510 +2,669 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_theme.dart';
-import '../../features/grocery/data/grocery_models.dart';
-import '../../features/grocery/state/grocery_provider.dart';
 import '../../shared/widgets/app_components.dart';
+import '../grocery/data/grocery_models.dart';
+import '../grocery/state/grocery_provider.dart';
 
-class FridgeScreen extends StatelessWidget {
+const storageLocations = ['Tủ lạnh', 'Ngăn đông', 'Tủ bếp'];
+
+enum _GroupBy { category, location, expiry }
+
+enum _Filter { all, soon, expired }
+
+class FridgeScreen extends StatefulWidget {
   const FridgeScreen({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Consumer<GroceryProvider>(
-      builder: (context, grocery, _) {
-        return RefreshIndicator(
-          onRefresh: () async {
-            await Future.wait([grocery.loadFridge(), grocery.loadFoods()]);
-          },
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Thực phẩm của bạn',
-                            style: Theme.of(context).textTheme.headlineSmall),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Theo dõi đồ ăn và hạn sử dụng',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton.filled(
-                    tooltip: 'Thêm thực phẩm',
-                    onPressed: () => _showAddFood(context, grocery),
-                    style: IconButton.styleFrom(
-                      backgroundColor: AppColors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.add_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              _FridgeSummary(items: grocery.fridgeItems),
-              const SizedBox(height: 20),
-              if (grocery.loadingFridge && grocery.fridgeItems.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(36),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (grocery.fridgeError != null &&
-                  grocery.fridgeItems.isEmpty)
-                _LoadError(
-                  message: grocery.fridgeError!,
-                  onRetry: grocery.loadFridge,
-                )
-              else if (grocery.fridgeItems.isEmpty)
-                const _EmptyFridge()
-              else
-                ..._groupItems(grocery.fridgeItems).entries.map((entry) {
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 18),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SectionHeading(title: entry.key),
-                        const SizedBox(height: 8),
-                        SurfaceCard(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Column(
-                            children: [
-                              for (var index = 0;
-                                  index < entry.value.length;
-                                  index++) ...[
-                                _FridgeItemTile(item: entry.value[index]),
-                                if (index < entry.value.length - 1)
-                                  const Divider(height: 1),
-                              ],
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              if (grocery.fridgeError != null &&
-                  grocery.fridgeItems.isNotEmpty)
-                _LoadError(
-                  message: grocery.fridgeError!,
-                  onRetry: grocery.loadFridge,
-                ),
-              const Text(
-                'Kéo xuống để cập nhật danh sách',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 11),
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-
-  Map<String, List<FridgeItem>> _groupItems(List<FridgeItem> items) {
-    final grouped = <String, List<FridgeItem>>{};
-    for (final item in items) {
-      grouped.putIfAbsent(item.location, () => []).add(item);
-    }
-    return grouped;
-  }
-
-  Future<void> _showAddFood(
-    BuildContext context,
-    GroceryProvider grocery,
-  ) async {
-    await grocery.loadFoods();
-    if (!context.mounted) return;
-
-    final formKey = GlobalKey<FormState>();
-    final nameController = TextEditingController();
-    final quantityController = TextEditingController();
-    var selectedFoodId = grocery.foods.isEmpty ? null : grocery.foods.first.id;
-    var selectedUnit = grocery.foodUnits.isEmpty ? '' : grocery.foodUnits.first;
-    var expiryDate = DateTime.now().add(const Duration(days: 7));
-    var location = 'Tủ lạnh';
-    var submitting = false;
-
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) {
-          FoodItem? selectedFood;
-          for (final food in grocery.foods) {
-            if (food.id == selectedFoodId) selectedFood = food;
-          }
-          final foodUnit = selectedFood?.unit ?? '';
-          return Padding(
-            padding: EdgeInsets.fromLTRB(
-              20,
-              22,
-              20,
-              MediaQuery.viewInsetsOf(context).bottom + 24,
-            ),
-            child: Form(
-              key: formKey,
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Thêm thực phẩm',
-                        style: Theme.of(context).textTheme.titleLarge),
-                    const SizedBox(height: 18),
-                    if (grocery.foods.isNotEmpty)
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedFoodId,
-                        decoration: const InputDecoration(
-                          labelText: 'Thực phẩm',
-                          prefixIcon: Icon(Icons.restaurant_outlined),
-                        ),
-                        items: grocery.foods
-                            .map((food) => DropdownMenuItem(
-                                  value: food.id,
-                                  child: Text(
-                                    food.category.isEmpty
-                                        ? food.name
-                                        : '${food.name} · ${food.category}',
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                ))
-                            .toList(),
-                        onChanged: (value) =>
-                            setSheetState(() => selectedFoodId = value),
-                      )
-                    else
-                      TextFormField(
-                        controller: nameController,
-                        decoration: InputDecoration(
-                          labelText: 'Tên thực phẩm',
-                          errorText: grocery.foodsError,
-                          prefixIcon:
-                              const Icon(Icons.restaurant_outlined),
-                        ),
-                        validator: (value) => value == null ||
-                                value.trim().isEmpty
-                            ? 'Vui lòng nhập tên thực phẩm'
-                            : null,
-                      ),
-                    const SizedBox(height: 12),
-                    if (foodUnit.isEmpty &&
-                        grocery.foodUnits.isNotEmpty)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: DropdownButtonFormField<String>(
-                          initialValue: selectedUnit,
-                          decoration: const InputDecoration(
-                            labelText: 'Đơn vị',
-                            prefixIcon: Icon(Icons.straighten_rounded),
-                          ),
-                          items: grocery.foodUnits
-                              .map((unit) => DropdownMenuItem(
-                                    value: unit,
-                                    child: Text(unit),
-                                  ))
-                              .toList(),
-                          onChanged: (value) => setSheetState(
-                            () => selectedUnit = value ?? selectedUnit,
-                          ),
-                        ),
-                      ),
-                    TextFormField(
-                      controller: quantityController,
-                      keyboardType:
-                          const TextInputType.numberWithOptions(decimal: true),
-                      decoration: InputDecoration(
-                        labelText: foodUnit.isNotEmpty
-                            ? 'Số lượng ($foodUnit)'
-                            : 'Số lượng',
-                        prefixIcon: const Icon(Icons.numbers_rounded),
-                      ),
-                      validator: (value) => value == null ||
-                              double.tryParse(value) == null ||
-                              double.parse(value) <= 0
-                          ? 'Nhập số lượng lớn hơn 0'
-                          : null,
-                    ),
-                    const SizedBox(height: 12),
-                    DropdownButtonFormField<String>(
-                      initialValue: location,
-                      decoration: const InputDecoration(
-                        labelText: 'Vị trí lưu trữ',
-                        prefixIcon: Icon(Icons.kitchen_outlined),
-                      ),
-                      items: const ['Tủ lạnh', 'Ngăn đông', 'Tủ bếp']
-                          .map((value) => DropdownMenuItem(
-                                value: value,
-                                child: Text(value),
-                              ))
-                          .toList(),
-                      onChanged: (value) =>
-                          setSheetState(() => location = value ?? location),
-                    ),
-                    const SizedBox(height: 12),
-                    OutlinedButton.icon(
-                      onPressed: () async {
-                        final picked = await showDatePicker(
-                          context: context,
-                          initialDate: expiryDate,
-                          firstDate: DateTime.now(),
-                          lastDate: DateTime.now().add(
-                            const Duration(days: 365 * 5),
-                          ),
-                        );
-                        if (picked != null) {
-                          setSheetState(() => expiryDate = picked);
-                        }
-                      },
-                      icon: const Icon(Icons.calendar_month_rounded),
-                      label: Text(
-                        'Hạn sử dụng: ${_formatDate(expiryDate)}',
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                    ElevatedButton(
-                      onPressed: submitting
-                          ? null
-                          : () async {
-                              if (!formKey.currentState!.validate()) return;
-                              setSheetState(() => submitting = true);
-                              try {
-                                final foodName = selectedFood?.name ??
-                                    nameController.text.trim();
-                                await grocery.addFridgeItem(
-                                  foodId: selectedFoodId ?? '',
-                                  foodName: foodName,
-                                  quantity: quantityController.text.trim(),
-                                  unit: foodUnit.isNotEmpty
-                                      ? foodUnit
-                                      : selectedUnit,
-                                  expiryDate:
-                                      _formatDateIso(expiryDate),
-                                  storageLocation: location,
-                                );
-                                if (sheetContext.mounted) {
-                                  Navigator.of(sheetContext).pop();
-                                }
-                              } catch (error) {
-                                if (sheetContext.mounted) {
-                                  _showMessage(
-                                    sheetContext,
-                                    _errorMessage(error),
-                                  );
-                                }
-                              } finally {
-                                if (sheetContext.mounted) {
-                                  setSheetState(() => submitting = false);
-                                }
-                              }
-                            },
-                      child: submitting
-                          ? const SizedBox(
-                              width: 20,
-                              height: 20,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Text('Lưu vào tủ lạnh'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-    nameController.dispose();
-    quantityController.dispose();
-  }
+  State<FridgeScreen> createState() => _FridgeScreenState();
 }
 
-class _FridgeSummary extends StatelessWidget {
-  const _FridgeSummary({required this.items});
-
-  final List<FridgeItem> items;
+class _FridgeScreenState extends State<FridgeScreen> {
+  String _query = '';
+  _GroupBy _groupBy = _GroupBy.category;
+  _Filter _filter = _Filter.all;
 
   @override
   Widget build(BuildContext context) {
-    final expiringCount =
-        items.where((item) => item.isExpired || item.expiresSoon).length;
-    return SurfaceCard(
-      child: Row(
-        children: [
-          const Icon(Icons.kitchen_rounded, color: AppColors.green, size: 28),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+    final grocery = context.watch<GroceryProvider>();
+    final all = grocery.fridgeItems;
+    final soon = all.where((item) => item.expiresSoon).length;
+    final expired = all.where((item) => item.isExpired).length;
+    final visible = all.where((item) {
+      if (!item.name.toLowerCase().contains(_query)) return false;
+      return switch (_filter) {
+        _Filter.all => true,
+        _Filter.soon => item.expiresSoon,
+        _Filter.expired => item.isExpired,
+      };
+    }).toList()
+      ..sort((a, b) => (a.expiryDate ?? DateTime(9999))
+          .compareTo(b.expiryDate ?? DateTime(9999)));
+
+    return PageBody(
+      onRefresh: () => Future.wait([grocery.loadFridge(), grocery.loadFoods()]),
+      children: [
+        PageHeader(
+          title: 'Tủ lạnh',
+          subtitle: '${all.length} món đang có'
+              '${soon + expired > 0 ? ' · ${soon + expired} món cần dùng sớm' : ''}',
+          action: PrimaryAction(
+            label: isWide(context) ? 'Thêm vào tủ' : 'Thêm',
+            onPressed: () => showAddFridgeItem(context),
+          ),
+        ),
+        Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            SizedBox(
+              width: isWide(context) ? 320 : double.infinity,
+              child: TextField(
+                onChanged: (value) =>
+                    setState(() => _query = value.trim().toLowerCase()),
+                decoration: const InputDecoration(
+                  hintText: 'Tìm trong tủ lạnh',
+                  prefixIcon: Icon(Icons.search_rounded),
+                ),
+              ),
+            ),
+            _chip('Tất cả', _Filter.all, all.length),
+            _chip('Sắp hết hạn', _Filter.soon, soon, color: AppColors.orange),
+            _chip('Đã hết hạn', _Filter.expired, expired, color: AppColors.red),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Row(children: [
+          const Text('Xếp theo',
+              style: TextStyle(color: AppColors.muted, fontSize: 13)),
+          const SizedBox(width: 10),
+          SegmentedButton<_GroupBy>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(value: _GroupBy.category, label: Text('Loại')),
+              ButtonSegment(value: _GroupBy.location, label: Text('Chỗ để')),
+              ButtonSegment(value: _GroupBy.expiry, label: Text('Hạn dùng')),
+            ],
+            selected: {_groupBy},
+            onSelectionChanged: (value) =>
+                setState(() => _groupBy = value.first),
+          ),
+        ]),
+        const SizedBox(height: 18),
+        if (grocery.loadingFridge && all.isEmpty)
+          const Center(
+              child: Padding(
+                  padding: EdgeInsets.all(40),
+                  child: CircularProgressIndicator()))
+        else if (grocery.fridgeError != null && all.isEmpty)
+          ErrorPanel(message: grocery.fridgeError!, onRetry: grocery.loadFridge)
+        else if (all.isEmpty)
+          EmptyState(
+            icon: Icons.kitchen_outlined,
+            title: 'Tủ lạnh đang trống',
+            message:
+                'Thêm đồ vừa mua, hoặc đánh dấu "Đã mua" trong danh sách đi chợ để tự thêm vào đây.',
+            actionLabel: 'Thêm thực phẩm',
+            onAction: () => showAddFridgeItem(context),
+          )
+        else if (visible.isEmpty)
+          const EmptyState(
+              icon: Icons.search_off_rounded,
+              title: 'Không có món nào khớp bộ lọc')
+        else
+          for (final group in _group(visible).entries) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10, top: 4),
+              child: Row(children: [
+                Text(group.key, style: Theme.of(context).textTheme.titleMedium),
+                const SizedBox(width: 8),
+                Pill('${group.value.length}', color: AppColors.muted),
+              ]),
+            ),
+            ResponsiveGrid(
+              minItemWidth: 340,
+              spacing: 10,
               children: [
-                const Text('Thực phẩm trong tủ',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
-                Text('${items.length} món',
-                    style: const TextStyle(
-                        fontSize: 20, fontWeight: FontWeight.w800)),
+                for (final item in group.value)
+                  FridgeItemCard(
+                      item: item, onTap: () => _showDetails(context, item)),
               ],
             ),
-          ),
-          if (expiringCount > 0)
-            _StatusPill(
-              text: '$expiringCount sắp hết hạn',
-              color: AppColors.red,
-              background: AppColors.redLight,
+            const SizedBox(height: 22),
+          ],
+      ],
+    );
+  }
+
+  Widget _chip(String label, _Filter value, int count, {Color? color}) =>
+      ChoiceChip(
+        label: Text('$label ($count)'),
+        selected: _filter == value,
+        selectedColor: (color ?? AppColors.green).withValues(alpha: .15),
+        labelStyle: TextStyle(
+          color: _filter == value ? (color ?? AppColors.green) : AppColors.ink,
+          fontWeight: FontWeight.w600,
+        ),
+        onSelected: (_) => setState(() => _filter = value),
+      );
+
+  Map<String, List<FridgeItem>> _group(List<FridgeItem> items) {
+    String key(FridgeItem item) => switch (_groupBy) {
+          _GroupBy.category =>
+            item.category.isEmpty ? 'Khác' : item.category,
+          _GroupBy.location => item.location,
+          _GroupBy.expiry => item.isExpired
+              ? 'Đã hết hạn'
+              : item.expiresSoon
+                  ? 'Dùng trong 3 ngày tới'
+                  : item.expiryDate == null
+                      ? 'Không có hạn dùng'
+                      : 'Còn hạn',
+        };
+    final grouped = <String, List<FridgeItem>>{};
+    for (final item in items) {
+      grouped.putIfAbsent(key(item), () => []).add(item);
+    }
+    if (_groupBy == _GroupBy.expiry) return grouped;
+    // Nhóm có món gần hết hạn nhất lên trước (danh sách đã xếp theo hạn).
+    return grouped;
+  }
+
+  Future<void> _showDetails(BuildContext context, FridgeItem item) {
+    final grocery = context.read<GroceryProvider>();
+    return showAdaptiveForm<void>(
+      context: context,
+      title: item.name,
+      builder: (ctx, _) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            ExpiryPill(item: item),
+            if (item.category.isNotEmpty)
+              Pill(item.category, color: AppColors.blue),
+            Pill(item.location, color: AppColors.muted),
+          ]),
+          const SizedBox(height: 16),
+          _info(Icons.scale_rounded, 'Số lượng', '${item.quantity} ${item.unit}'),
+          _info(Icons.event_rounded, 'Hạn sử dụng',
+              item.expiryDate == null ? 'Chưa đặt' : fullDate(item.expiryDate!)),
+          if (item.notes.isNotEmpty)
+            _info(Icons.notes_rounded, 'Ghi chú', item.notes),
+          const SizedBox(height: 18),
+          Row(children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  _showEdit(context, item);
+                },
+                icon: const Icon(Icons.edit_outlined),
+                label: const Text('Sửa'),
+              ),
             ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: AppColors.green),
+                onPressed: () async {
+                  final ok = await confirmAction(ctx,
+                      title: 'Đã dùng hết ${item.name}?',
+                      message: 'Món này sẽ được bỏ khỏi tủ lạnh.',
+                      confirmLabel: 'Đã dùng hết',
+                      destructive: false);
+                  if (!ok) return;
+                  try {
+                    await grocery.deleteFridgeItem(item.id);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (context.mounted) {
+                      showToast(context, 'Đã bỏ ${item.name} khỏi tủ lạnh');
+                    }
+                  } catch (error) {
+                    if (ctx.mounted) showToast(ctx, errorText(error));
+                  }
+                },
+                icon: const Icon(Icons.check_rounded),
+                label: const Text('Đã dùng hết'),
+              ),
+            ),
+          ]),
         ],
       ),
     );
   }
+
+  Widget _info(IconData icon, String label, String value) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(children: [
+          Icon(icon, size: 20, color: AppColors.muted),
+          const SizedBox(width: 10),
+          Text(label, style: const TextStyle(color: AppColors.muted)),
+          const Spacer(),
+          Flexible(
+            child: Text(value,
+                textAlign: TextAlign.right,
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+          ),
+        ]),
+      );
+
+  Future<void> _showEdit(BuildContext context, FridgeItem item) async {
+    final grocery = context.read<GroceryProvider>();
+    final quantity = TextEditingController(text: item.quantity);
+    final notes = TextEditingController(text: item.notes);
+    var expiry = item.expiryDate;
+    var location =
+        storageLocations.contains(item.location) ? item.location : 'Tủ lạnh';
+    var busy = false;
+    await showAdaptiveForm<void>(
+      context: context,
+      title: 'Sửa ${item.name}',
+      builder: (ctx, setState) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: quantity,
+            keyboardType: const TextInputType.numberWithOptions(decimal: true),
+            decoration: InputDecoration(
+                labelText: 'Số lượng', suffixText: item.unit),
+          ),
+          const SizedBox(height: 12),
+          LocationPicker(
+              value: location, onChanged: (v) => setState(() => location = v)),
+          const SizedBox(height: 12),
+          ExpiryPicker(
+              value: expiry, onChanged: (v) => setState(() => expiry = v)),
+          const SizedBox(height: 12),
+          TextField(
+              controller: notes,
+              decoration: const InputDecoration(labelText: 'Ghi chú')),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final value = double.tryParse(quantity.text.trim());
+                    if (value == null || value < 0) {
+                      showToast(ctx, 'Số lượng không hợp lệ');
+                      return;
+                    }
+                    setState(() => busy = true);
+                    try {
+                      await grocery.updateFridgeItem(
+                        fridgeId: item.id,
+                        quantity: quantity.text.trim(),
+                        expiryDate: expiry == null ? '' : isoDate(expiry!),
+                        storageLocation: location,
+                        note: notes.text.trim(),
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) showToast(context, 'Đã lưu');
+                    } catch (error) {
+                      if (ctx.mounted) {
+                        setState(() => busy = false);
+                        showToast(ctx, errorText(error));
+                      }
+                    }
+                  },
+            child: const Text('Lưu thay đổi'),
+          ),
+        ],
+      ),
+    );
+    quantity.dispose();
+    notes.dispose();
+  }
 }
 
-class _FridgeItemTile extends StatelessWidget {
-  const _FridgeItemTile({required this.item});
+/// Form thêm đồ vào tủ: gõ tên (gợi ý từ danh mục thực phẩm), số lượng, hạn, chỗ để.
+Future<void> showAddFridgeItem(BuildContext context, {String? foodName}) async {
+  final grocery = context.read<GroceryProvider>();
+  if (grocery.foods.isEmpty) await grocery.loadFoods();
+  if (!context.mounted) return;
+  var name = foodName ?? '';
+  final quantity = TextEditingController(text: '1');
+  var unit = '';
+  DateTime? expiry = DateTime.now().add(const Duration(days: 5));
+  var location = 'Tủ lạnh';
+  var busy = false;
+
+  FoodItem? match() {
+    for (final food in grocery.foods) {
+      if (food.name.toLowerCase() == name.trim().toLowerCase()) return food;
+    }
+    return null;
+  }
+
+  await showAdaptiveForm<void>(
+    context: context,
+    title: 'Thêm vào tủ lạnh',
+    builder: (ctx, setState) {
+      final food = match();
+      final effectiveUnit = food?.unit.isNotEmpty == true ? food!.unit : unit;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FoodNameField(
+            initial: name,
+            autofocus: name.isEmpty,
+            foods: grocery.foods,
+            onChanged: (value) => setState(() => name = value),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: quantity,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Số lượng'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: food?.unit.isNotEmpty == true
+                  ? InputDecorator(
+                      decoration: const InputDecoration(labelText: 'Đơn vị'),
+                      child: Text(food!.unit))
+                  : DropdownButtonFormField<String>(
+                      initialValue: grocery.foodUnits.contains(unit) ? unit : null,
+                      decoration: const InputDecoration(labelText: 'Đơn vị'),
+                      items: [
+                        for (final u in grocery.foodUnits)
+                          DropdownMenuItem(value: u, child: Text(u)),
+                      ],
+                      onChanged: (v) => setState(() => unit = v ?? ''),
+                    ),
+            ),
+          ]),
+          const SizedBox(height: 12),
+          LocationPicker(
+              value: location, onChanged: (v) => setState(() => location = v)),
+          const SizedBox(height: 12),
+          ExpiryPicker(value: expiry, onChanged: (v) => setState(() => expiry = v)),
+          const SizedBox(height: 18),
+          FilledButton.icon(
+            onPressed: busy
+                ? null
+                : () async {
+                    final amount = double.tryParse(quantity.text.trim());
+                    if (name.trim().isEmpty) {
+                      showToast(ctx, 'Nhập tên thực phẩm');
+                      return;
+                    }
+                    if (amount == null || amount <= 0) {
+                      showToast(ctx, 'Số lượng phải lớn hơn 0');
+                      return;
+                    }
+                    if (food == null && effectiveUnit.isEmpty) {
+                      showToast(ctx, 'Chọn đơn vị cho món mới');
+                      return;
+                    }
+                    setState(() => busy = true);
+                    try {
+                      await grocery.addFridgeItem(
+                        foodId: food?.id ?? '',
+                        foodName: food?.name ?? name.trim(),
+                        quantity: quantity.text.trim(),
+                        unit: effectiveUnit,
+                        expiryDate: expiry == null ? '' : isoDate(expiry!),
+                        storageLocation: location,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      if (context.mounted) {
+                        showToast(context, 'Đã thêm ${name.trim()} vào tủ');
+                      }
+                    } catch (error) {
+                      if (ctx.mounted) {
+                        setState(() => busy = false);
+                        showToast(ctx, errorText(error));
+                      }
+                    }
+                  },
+            icon: const Icon(Icons.add_rounded),
+            label: const Text('Thêm vào tủ'),
+          ),
+        ],
+      );
+    },
+  );
+  quantity.dispose();
+}
+
+/// Ô tên thực phẩm có gợi ý từ danh mục; vẫn cho gõ tên mới.
+class FoodNameField extends StatelessWidget {
+  const FoodNameField({
+    required this.foods,
+    required this.onChanged,
+    this.initial = '',
+    this.label = 'Tên thực phẩm',
+    this.autofocus = false,
+    super.key,
+  });
+
+  final List<FoodItem> foods;
+  final ValueChanged<String> onChanged;
+  final String initial;
+  final String label;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => Autocomplete<FoodItem>(
+        initialValue: TextEditingValue(text: initial),
+        displayStringForOption: (food) => food.name,
+        optionsBuilder: (value) {
+          final q = value.text.trim().toLowerCase();
+          if (q.isEmpty) return const <FoodItem>[];
+          return foods.where((f) => f.name.toLowerCase().contains(q)).take(8);
+        },
+        onSelected: (food) => onChanged(food.name),
+        fieldViewBuilder: (context, controller, focus, onSubmit) => TextField(
+          controller: controller,
+          focusNode: focus,
+          autofocus: autofocus,
+          onChanged: onChanged,
+          decoration: InputDecoration(
+            labelText: label,
+            hintText: 'VD: Cà chua, Thịt heo...',
+            prefixIcon: const Icon(Icons.restaurant_outlined),
+          ),
+        ),
+        optionsViewBuilder: (context, onSelected, options) => Align(
+          alignment: Alignment.topLeft,
+          child: Material(
+            elevation: 4,
+            borderRadius: BorderRadius.circular(12),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 260, maxWidth: 440),
+              child: ListView(
+                padding: EdgeInsets.zero,
+                shrinkWrap: true,
+                children: [
+                  for (final food in options)
+                    ListTile(
+                      dense: true,
+                      title: Text(food.name),
+                      subtitle: Text(
+                          [food.category, food.unit].where((s) => s.isNotEmpty).join(' · ')),
+                      onTap: () => onSelected(food),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+}
+
+class LocationPicker extends StatelessWidget {
+  const LocationPicker({required this.value, required this.onChanged, super.key});
+
+  final String value;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) => SegmentedButton<String>(
+        showSelectedIcon: false,
+        segments: const [
+          ButtonSegment(
+              value: 'Tủ lạnh',
+              icon: Icon(Icons.kitchen_outlined),
+              label: Text('Tủ lạnh')),
+          ButtonSegment(
+              value: 'Ngăn đông',
+              icon: Icon(Icons.ac_unit_rounded),
+              label: Text('Ngăn đông')),
+          ButtonSegment(
+              value: 'Tủ bếp',
+              icon: Icon(Icons.shelves),
+              label: Text('Tủ bếp')),
+        ],
+        selected: {value},
+        onSelectionChanged: (v) => onChanged(v.first),
+      );
+}
+
+/// Chọn hạn dùng nhanh (+3, +7 ngày...) hoặc mở lịch.
+class ExpiryPicker extends StatelessWidget {
+  const ExpiryPicker({required this.value, required this.onChanged, super.key});
+
+  final DateTime? value;
+  final ValueChanged<DateTime?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value == null
+              ? 'Hạn sử dụng: không có'
+              : 'Hạn sử dụng: ${weekdayLong[value!.weekday - 1]} ${fullDate(value!)} · ${_relative(value!)}',
+          style: const TextStyle(fontWeight: FontWeight.w600),
+        ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, runSpacing: 8, children: [
+          for (final days in const [1, 3, 7, 14, 30])
+            ActionChip(
+              label: Text('+$days ngày'),
+              onPressed: () => onChanged(today.add(Duration(days: days))),
+            ),
+          ActionChip(
+            avatar: const Icon(Icons.calendar_month_rounded, size: 18),
+            label: const Text('Chọn ngày'),
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: context,
+                initialDate: value ?? today,
+                firstDate: DateTime(2020),
+                lastDate: today.add(const Duration(days: 365 * 5)),
+              );
+              if (picked != null) onChanged(picked);
+            },
+          ),
+          ActionChip(
+            label: const Text('Không có hạn'),
+            onPressed: () => onChanged(null),
+          ),
+        ]),
+      ],
+    );
+  }
+}
+
+String _relative(DateTime d) {
+  final days = DateUtils.dateOnly(d).difference(DateUtils.dateOnly(DateTime.now())).inDays;
+  if (days == 0) return 'hôm nay';
+  if (days > 0) return '$days ngày nữa';
+  return 'đã qua ${-days} ngày';
+}
+
+class ExpiryPill extends StatelessWidget {
+  const ExpiryPill({required this.item, super.key});
 
   final FridgeItem item;
 
   @override
   Widget build(BuildContext context) {
-    final expired = item.isExpired;
-    final warning = item.expiresSoon;
-    final dateColor = expired || warning ? AppColors.red : AppColors.muted;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 12),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(
-              color: AppColors.greenLight,
-              borderRadius: BorderRadius.circular(13),
-            ),
-            child: const Icon(Icons.eco_rounded, color: AppColors.green),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(item.name,
-                    style: const TextStyle(
-                        fontSize: 14, fontWeight: FontWeight.w700)),
-                const SizedBox(height: 4),
-                Text(
-                  'SL: ${item.quantity}${item.unit.isEmpty ? '' : ' ${item.unit}'}'
-                  '${item.expiryDate == null ? '' : ' · HSD ${_formatDate(item.expiryDate!)}'}',
-                  style: TextStyle(color: dateColor, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          if (expired || warning)
-            Icon(Icons.warning_amber_rounded, color: dateColor, size: 20),
-        ],
-      ),
-    );
+    final days = item.daysLeft;
+    if (days == null) return const Pill('Không có hạn', color: AppColors.muted);
+    if (days < 0) return Pill('Hết hạn ${-days} ngày', color: AppColors.red);
+    if (days == 0) return const Pill('Hết hạn hôm nay', color: AppColors.red);
+    if (days <= 3) return Pill('Còn $days ngày', color: AppColors.orange);
+    return Pill('Còn $days ngày', color: AppColors.green);
   }
 }
 
-class _EmptyFridge extends StatelessWidget {
-  const _EmptyFridge();
+class FridgeItemCard extends StatelessWidget {
+  const FridgeItemCard({required this.item, this.onTap, super.key});
+
+  final FridgeItem item;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return const SurfaceCard(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 24),
-        child: Column(
-          children: [
-            Icon(Icons.kitchen_outlined, size: 38, color: AppColors.muted),
-            SizedBox(height: 10),
-            Text('Tủ lạnh đang trống',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            SizedBox(height: 4),
-            Text('Thêm thực phẩm để theo dõi hạn sử dụng.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 12)),
-          ],
+    final color = item.isExpired
+        ? AppColors.red
+        : item.expiresSoon
+            ? AppColors.orange
+            : AppColors.green;
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(children: [
+            Container(
+              width: 42,
+              height: 42,
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: .12),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(_iconFor(item), color: color),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 3),
+                  Text('${item.quantity} ${item.unit} · ${item.location}',
+                      style:
+                          const TextStyle(color: AppColors.muted, fontSize: 12)),
+                ],
+              ),
+            ),
+            ExpiryPill(item: item),
+          ]),
         ),
       ),
     );
   }
-}
 
-class _LoadError extends StatelessWidget {
-  const _LoadError({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      child: Column(
-        children: [
-          Text(message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.red, fontSize: 12)),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Thử lại'),
-          ),
-        ],
-      ),
-    );
+  static IconData _iconFor(FridgeItem item) {
+    final c = item.category.toLowerCase();
+    if (c.contains('thịt')) return Icons.set_meal_outlined;
+    if (c.contains('hải sản')) return Icons.phishing_outlined;
+    if (c.contains('trái')) return Icons.apple_outlined;
+    if (c.contains('trứng') || c.contains('sữa')) return Icons.egg_outlined;
+    if (c.contains('uống')) return Icons.local_drink_outlined;
+    if (c.contains('gia vị')) return Icons.soup_kitchen_outlined;
+    if (c.contains('khô')) return Icons.rice_bowl_outlined;
+    return Icons.eco_outlined;
   }
-}
-
-class _StatusPill extends StatelessWidget {
-  const _StatusPill({
-    required this.text,
-    required this.color,
-    required this.background,
-  });
-
-  final String text;
-  final Color color;
-  final Color background;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(text,
-          style: TextStyle(
-              color: color, fontSize: 10, fontWeight: FontWeight.w700)),
-    );
-  }
-}
-
-String _formatDate(DateTime date) =>
-    '${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}';
-
-String _formatDateIso(DateTime date) =>
-    '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
-
-String _errorMessage(Object error) =>
-    error.toString().replaceFirst('Exception: ', '');
-
-void _showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
 }

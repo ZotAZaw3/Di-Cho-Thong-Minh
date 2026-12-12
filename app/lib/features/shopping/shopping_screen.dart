@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_theme.dart';
-import '../../features/grocery/data/grocery_models.dart';
-import '../../features/grocery/state/grocery_provider.dart';
 import '../../shared/widgets/app_components.dart';
+import '../fridge/fridge_screen.dart' show FoodNameField;
+import '../grocery/data/grocery_models.dart';
+import '../grocery/state/grocery_provider.dart';
+import '../group/state/group_provider.dart';
 
 class ShoppingScreen extends StatefulWidget {
   const ShoppingScreen({super.key});
@@ -14,516 +16,545 @@ class ShoppingScreen extends StatefulWidget {
 }
 
 class _ShoppingScreenState extends State<ShoppingScreen> {
-  String? _selectedListId;
+  String? _selectedId;
+  bool _showFinished = false;
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<GroceryProvider>(
-      builder: (context, grocery, _) {
-        final lists = grocery.shoppingLists;
-        final selectedList = lists.isEmpty
-            ? null
-            : lists.firstWhere(
-                (list) => list.id == _selectedListId,
-                orElse: () => lists.first,
-              );
+    final grocery = context.watch<GroceryProvider>();
+    final lists = grocery.shoppingLists
+        .where((list) => _showFinished || !list.isFinished)
+        .toList()
+      ..sort((a, b) =>
+          (a.date ?? DateTime(9999)).compareTo(b.date ?? DateTime(9999)));
+    final finishedCount =
+        grocery.shoppingLists.where((list) => list.isFinished).length;
+    ShoppingList? selected;
+    for (final list in lists) {
+      if (list.id == _selectedId) selected = list;
+    }
+    selected ??= lists.isEmpty ? null : lists.first;
+    final wide = isWide(context);
 
-        return RefreshIndicator(
-          onRefresh: grocery.loadShopping,
-          child: ListView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('Danh sách đi chợ',
-                            style: Theme.of(context).textTheme.headlineSmall),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Lên danh sách và phân công mua sắm',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 12),
-                        ),
-                      ],
-                    ),
-                  ),
-                  IconButton.filled(
-                    tooltip: 'Tạo danh sách',
-                    onPressed: grocery.creatingShoppingList
-                        ? null
-                        : () => _createList(context, grocery),
-                    style: IconButton.styleFrom(
-                      backgroundColor: AppColors.green,
-                      foregroundColor: Colors.white,
-                    ),
-                    icon: const Icon(Icons.playlist_add_rounded),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 18),
-              if (grocery.loadingShopping && lists.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.all(36),
-                  child: Center(child: CircularProgressIndicator()),
-                )
-              else if (grocery.shoppingError != null && lists.isEmpty)
-                _ErrorPanel(
-                  message: grocery.shoppingError!,
-                  onRetry: grocery.loadShopping,
-                )
-              else if (selectedList == null)
-                _EmptyShopping(onCreate: () => _createList(context, grocery))
-              else ...[
-                SurfaceCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Danh sách đang xem',
-                          style: TextStyle(
-                              color: AppColors.muted, fontSize: 11)),
-                      const SizedBox(height: 8),
-                      DropdownButtonFormField<String>(
-                        initialValue: selectedList.id,
-                        isExpanded: true,
-                        decoration: const InputDecoration(
-                          prefixIcon:
-                              Icon(Icons.shopping_basket_outlined),
-                        ),
-                        items: lists
-                            .map((list) => DropdownMenuItem(
-                                  value: list.id,
-                                  child: Text(list.name,
-                                      overflow: TextOverflow.ellipsis),
-                                ))
-                            .toList(),
-                        onChanged: (value) =>
-                            setState(() => _selectedListId = value),
-                      ),
-                      if (selectedList.assignedTo.isNotEmpty) ...[
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            const Icon(Icons.person_outline_rounded,
-                                size: 16, color: AppColors.muted),
-                            const SizedBox(width: 6),
-                            Text(
-                              'Phụ trách: ${selectedList.assignedTo}',
-                              style: const TextStyle(
-                                  color: AppColors.muted, fontSize: 12),
-                            ),
-                          ],
-                        ),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SectionHeading(
-                        title: 'Mặt hàng',
-                        actionLabel: '${selectedList.tasks.length}',
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    FilledButton.icon(
-                      onPressed: grocery.addingShoppingTask
-                          ? null
-                          : () => _addTask(context, grocery, selectedList),
-                      icon: grocery.addingShoppingTask
-                          ? const SizedBox(
-                              width: 16,
-                              height: 16,
-                              child: CircularProgressIndicator(
-                                  strokeWidth: 2, color: Colors.white),
-                            )
-                          : const Icon(Icons.add_rounded, size: 18),
-                      label: Text(grocery.addingShoppingTask
-                          ? 'Đang thêm'
-                          : 'Thêm món'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.green,
-                        foregroundColor: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 8),
-                if (selectedList.tasks.isEmpty)
-                  const _EmptyTasks()
-                else
-                  SurfaceCard(
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    child: Column(
-                      children: [
-                        for (var index = 0;
-                            index < selectedList.tasks.length;
-                            index++) ...[
-                          _TaskTile(task: selectedList.tasks[index]),
-                          if (index < selectedList.tasks.length - 1)
-                            const Divider(height: 1),
-                        ],
-                      ],
-                    ),
-                  ),
-                if (grocery.shoppingError != null) ...[
-                  const SizedBox(height: 12),
-                  _ErrorPanel(
-                    message: grocery.shoppingError!,
-                    onRetry: grocery.loadShopping,
-                  ),
-                ],
+    final header = PageHeader(
+      title: 'Đi chợ',
+      subtitle: 'Tick "đã mua" là món tự vào tủ lạnh',
+      action: PrimaryAction(
+        label: wide ? 'Danh sách mới' : 'Tạo',
+        onPressed: () => _createList(context),
+      ),
+    );
+
+    Widget body;
+    if (grocery.loadingShopping && grocery.shoppingLists.isEmpty) {
+      body = const Center(
+          child: Padding(
+              padding: EdgeInsets.all(40), child: CircularProgressIndicator()));
+    } else if (grocery.shoppingError != null && grocery.shoppingLists.isEmpty) {
+      body = ErrorPanel(
+          message: grocery.shoppingError!, onRetry: grocery.loadShopping);
+    } else if (lists.isEmpty) {
+      body = EmptyState(
+        icon: Icons.shopping_basket_outlined,
+        title: grocery.shoppingLists.isEmpty
+            ? 'Chưa có danh sách đi chợ'
+            : 'Đã mua xong mọi danh sách',
+        message: 'Tạo danh sách, thêm món cần mua và giao cho người trong nhà.',
+        actionLabel: 'Tạo danh sách',
+        onAction: () => _createList(context),
+      );
+    } else {
+      final listPicker = _ListPicker(
+        lists: lists,
+        selectedId: selected!.id,
+        vertical: wide,
+        onSelect: (id) => setState(() => _selectedId = id),
+      );
+      final detail = _ListDetail(key: ValueKey(selected.id), list: selected);
+      body = wide
+          ? Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(width: 320, child: listPicker),
+                const SizedBox(width: 20),
+                Expanded(child: detail),
               ],
-              const SizedBox(height: 16),
-              const Text(
-                'Danh sách được đồng bộ với máy chủ',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 11),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [listPicker, const SizedBox(height: 14), detail],
+            );
+    }
+
+    return PageBody(
+      onRefresh: grocery.loadShopping,
+      children: [
+        header,
+        body,
+        if (finishedCount > 0) ...[
+          const SizedBox(height: 12),
+          Center(
+            child: TextButton.icon(
+              onPressed: () => setState(() => _showFinished = !_showFinished),
+              icon: Icon(_showFinished
+                  ? Icons.visibility_off_outlined
+                  : Icons.history_rounded),
+              label: Text(_showFinished
+                  ? 'Ẩn danh sách đã xong'
+                  : 'Xem $finishedCount danh sách đã mua xong'),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _createList(BuildContext context) async {
+    final grocery = context.read<GroceryProvider>();
+    final group = context.read<GroupProvider>();
+    if (group.members.isEmpty) await group.load();
+    if (!context.mounted) return;
+    final today = DateUtils.dateOnly(DateTime.now());
+    final name = TextEditingController(text: 'Đi chợ ${dayMonth(today)}');
+    var date = today;
+    var assignee = '';
+    var busy = false;
+    await showAdaptiveForm<void>(
+      context: context,
+      title: 'Danh sách đi chợ mới',
+      builder: (ctx, setState) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: name,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Tên danh sách'),
+          ),
+          const SizedBox(height: 14),
+          const Text('Ngày đi chợ',
+              style: TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 8),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            for (var i = 0; i < 3; i++)
+              ChoiceChip(
+                label: Text(friendlyDay(today.add(Duration(days: i)))),
+                selected: date == today.add(Duration(days: i)),
+                onSelected: (_) =>
+                    setState(() => date = today.add(Duration(days: i))),
               ),
+            ActionChip(
+              avatar: const Icon(Icons.calendar_month_rounded, size: 18),
+              label: Text(date.difference(today).inDays > 2
+                  ? fullDate(date)
+                  : 'Ngày khác'),
+              onPressed: () async {
+                final picked = await showDatePicker(
+                  context: ctx,
+                  initialDate: date,
+                  firstDate: today,
+                  lastDate: today.add(const Duration(days: 365)),
+                );
+                if (picked != null) setState(() => date = picked);
+              },
+            ),
+          ]),
+          const SizedBox(height: 14),
+          DropdownButtonFormField<String>(
+            initialValue: assignee,
+            decoration: const InputDecoration(
+                labelText: 'Ai đi chợ?',
+                prefixIcon: Icon(Icons.person_outline)),
+            items: [
+              const DropdownMenuItem(value: '', child: Text('Chưa giao')),
+              for (final member in group.members)
+                DropdownMenuItem(
+                    value: member.username, child: Text(member.name)),
             ],
+            onChanged: (v) => setState(() => assignee = v ?? ''),
           ),
-        );
-      },
-    );
-  }
-
-  Future<void> _addTask(
-    BuildContext context,
-    GroceryProvider grocery,
-    ShoppingList list,
-  ) async {
-    final formKey = GlobalKey<FormState>();
-    final foodController = TextEditingController();
-    final quantityController = TextEditingController(text: '1');
-    var submitting = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            22,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 24,
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    if (name.text.trim().isEmpty) {
+                      showToast(ctx, 'Đặt tên cho danh sách');
+                      return;
+                    }
+                    setState(() => busy = true);
+                    try {
+                      final id = await grocery.createShoppingList(
+                        name: name.text.trim(),
+                        assignToUsername: assignee,
+                        date: isoDate(date),
+                      );
+                      if (mounted) this.setState(() => _selectedId = id);
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } catch (error) {
+                      if (ctx.mounted) {
+                        setState(() => busy = false);
+                        showToast(ctx, errorText(error));
+                      }
+                    }
+                  },
+            child: const Text('Tạo danh sách'),
           ),
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Thêm mặt hàng',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 6),
-                Text(list.name,
-                    style: const TextStyle(
-                        color: AppColors.muted, fontSize: 12)),
-                const SizedBox(height: 18),
-                TextFormField(
-                  controller: foodController,
-                  autofocus: true,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên thực phẩm',
-                    prefixIcon: Icon(Icons.shopping_bag_outlined),
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Nhập tên mặt hàng'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextFormField(
-                  controller: quantityController,
-                  keyboardType:
-                      const TextInputType.numberWithOptions(decimal: true),
-                  decoration: const InputDecoration(
-                    labelText: 'Số lượng',
-                    prefixIcon: Icon(Icons.numbers_rounded),
-                  ),
-                  validator: (value) => value == null ||
-                          double.tryParse(value) == null ||
-                          double.parse(value) <= 0
-                      ? 'Số lượng phải lớn hơn 0'
-                      : null,
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          if (!formKey.currentState!.validate()) return;
-                          setSheetState(() => submitting = true);
-                          try {
-                            await grocery.addShoppingTask(
-                              listId: list.id,
-                              foodName: foodController.text.trim(),
-                              quantity: quantityController.text.trim(),
-                            );
-                            if (sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop();
-                            }
-                          } catch (error) {
-                            if (sheetContext.mounted) {
-                              _showMessage(
-                                sheetContext,
-                                _errorMessage(error),
-                              );
-                            }
-                          } finally {
-                            if (sheetContext.mounted) {
-                              setSheetState(() => submitting = false);
-                            }
-                          }
-                        },
-                  child: submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Thêm vào danh sách'),
-                ),
-              ],
-            ),
-          ),
-        ),
+        ],
       ),
     );
-    foodController.dispose();
-    quantityController.dispose();
-  }
-
-  Future<void> _createList(
-    BuildContext context,
-    GroceryProvider grocery,
-  ) async {
-    final formKey = GlobalKey<FormState>();
-    final nameController = TextEditingController();
-    final assigneeController = TextEditingController();
-    var submitting = false;
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-      ),
-      builder: (sheetContext) => StatefulBuilder(
-        builder: (context, setSheetState) => Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            22,
-            20,
-            MediaQuery.viewInsetsOf(context).bottom + 24,
-          ),
-          child: Form(
-            key: formKey,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Tạo danh sách đi chợ',
-                    style: Theme.of(context).textTheme.titleLarge),
-                const SizedBox(height: 18),
-                TextFormField(
-                  controller: nameController,
-                  decoration: const InputDecoration(
-                    labelText: 'Tên danh sách',
-                    hintText: 'Ví dụ: Đi chợ cuối tuần',
-                  ),
-                  validator: (value) => value == null || value.trim().isEmpty
-                      ? 'Nhập tên danh sách'
-                      : null,
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: assigneeController,
-                  decoration: const InputDecoration(
-                    labelText: 'Phân công cho (không bắt buộc)',
-                    prefixIcon: Icon(Icons.person_outline_rounded),
-                  ),
-                ),
-                const SizedBox(height: 18),
-                ElevatedButton(
-                  onPressed: submitting
-                      ? null
-                      : () async {
-                          if (!formKey.currentState!.validate()) return;
-                          setSheetState(() => submitting = true);
-                          try {
-                            await grocery.createShoppingList(
-                              name: nameController.text.trim(),
-                              assignedTo: assigneeController.text.trim(),
-                            );
-                            if (sheetContext.mounted) {
-                              Navigator.of(sheetContext).pop();
-                            }
-                          } catch (error) {
-                            if (sheetContext.mounted) {
-                              _showMessage(
-                                sheetContext,
-                                _errorMessage(error),
-                              );
-                            }
-                          } finally {
-                            if (sheetContext.mounted) {
-                              setSheetState(() => submitting = false);
-                            }
-                          }
-                        },
-                  child: submitting
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(
-                              strokeWidth: 2, color: Colors.white),
-                        )
-                      : const Text('Tạo danh sách'),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-    nameController.dispose();
-    assigneeController.dispose();
+    name.dispose();
   }
 }
 
-class _TaskTile extends StatelessWidget {
-  const _TaskTile({required this.task});
+class _ListPicker extends StatelessWidget {
+  const _ListPicker({
+    required this.lists,
+    required this.selectedId,
+    required this.onSelect,
+    required this.vertical,
+  });
+
+  final List<ShoppingList> lists;
+  final String selectedId;
+  final ValueChanged<String> onSelect;
+  final bool vertical;
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = [
+      for (final list in lists)
+        _ListCard(
+          list: list,
+          selected: list.id == selectedId,
+          onTap: () => onSelect(list.id),
+        ),
+    ];
+    if (vertical) {
+      return Column(children: [
+        for (final card in cards)
+          Padding(padding: const EdgeInsets.only(bottom: 10), child: card),
+      ]);
+    }
+    return SizedBox(
+      height: 98,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: cards.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 10),
+        itemBuilder: (_, i) => SizedBox(width: 230, child: cards[i]),
+      ),
+    );
+  }
+}
+
+class _ListCard extends StatelessWidget {
+  const _ListCard(
+      {required this.list, required this.selected, required this.onTap});
+
+  final ShoppingList list;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final total = list.tasks.length;
+    final progress = total == 0 ? 0.0 : list.doneCount / total;
+    return Material(
+      color: selected ? AppColors.greenLight : Colors.white,
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+                color: selected ? AppColors.green : AppColors.border,
+                width: selected ? 1.5 : 1),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(list.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+              const SizedBox(height: 4),
+              Text(
+                [
+                  if (list.date != null) friendlyDay(list.date!),
+                  list.assignedTo.isEmpty ? 'Chưa giao' : list.assignedTo,
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: AppColors.muted, fontSize: 12),
+              ),
+              const SizedBox(height: 8),
+              Row(children: [
+                Expanded(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(9),
+                    child: LinearProgressIndicator(
+                      value: progress,
+                      minHeight: 6,
+                      color: AppColors.green,
+                      backgroundColor: AppColors.border,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text('${list.doneCount}/$total',
+                    style: const TextStyle(
+                        fontSize: 12, fontWeight: FontWeight.w700)),
+              ]),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ListDetail extends StatefulWidget {
+  const _ListDetail({required this.list, super.key});
+
+  final ShoppingList list;
+
+  @override
+  State<_ListDetail> createState() => _ListDetailState();
+}
+
+class _ListDetailState extends State<_ListDetail> {
+  String _name = '';
+  final _quantity = TextEditingController(text: '1');
+  String _unit = '';
+  int _fieldKey = 0;
+
+  @override
+  void dispose() {
+    _quantity.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grocery = context.watch<GroceryProvider>();
+    final list = widget.list;
+    final todo = list.tasks.where((t) => !t.completed).toList();
+    final done = list.tasks.where((t) => t.completed).toList();
+    final wide = isWide(context);
+
+    final nameField = FoodNameField(
+      key: ValueKey(_fieldKey),
+      foods: grocery.foods,
+      label: 'Thêm món cần mua',
+      onChanged: (v) {
+        _name = v;
+        for (final food in grocery.foods) {
+          if (food.name == v) setState(() => _unit = food.unit);
+        }
+      },
+    );
+    final amountFields = [
+      SizedBox(
+        width: 72,
+        child: TextField(
+          controller: _quantity,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(labelText: 'SL'),
+          onSubmitted: (_) => _add(grocery),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: DropdownButtonFormField<String>(
+          initialValue: grocery.foodUnits.contains(_unit) ? _unit : null,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Đơn vị'),
+          items: [
+            for (final u in grocery.foodUnits)
+              DropdownMenuItem(value: u, child: Text(u)),
+          ],
+          onChanged: (v) => setState(() => _unit = v ?? ''),
+        ),
+      ),
+      const SizedBox(width: 8),
+      FilledButton.icon(
+        style: FilledButton.styleFrom(
+            backgroundColor: AppColors.green,
+            minimumSize: const Size(0, 52)),
+        onPressed: grocery.addingShoppingTask ? null : () => _add(grocery),
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('Thêm'),
+      ),
+    ];
+
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(list.name,
+                      style: Theme.of(context).textTheme.titleLarge),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (list.date != null) fullDate(list.date!),
+                      list.assignedTo.isEmpty
+                          ? 'Chưa giao cho ai'
+                          : 'Người mua: ${list.assignedTo}',
+                    ].join(' · '),
+                    style:
+                        const TextStyle(color: AppColors.muted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              tooltip: 'Xóa danh sách',
+              onPressed: () async {
+                final ok = await confirmAction(context,
+                    title: 'Xóa danh sách?',
+                    message:
+                        'Xóa "${list.name}" và ${list.tasks.length} món trong đó.');
+                if (!ok) return;
+                try {
+                  await grocery.deleteShoppingList(list.id);
+                } catch (error) {
+                  if (context.mounted) showToast(context, errorText(error));
+                }
+              },
+              icon: const Icon(Icons.delete_outline, color: AppColors.red),
+            ),
+          ]),
+          const SizedBox(height: 14),
+          if (wide)
+            Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Expanded(flex: 3, child: nameField),
+              const SizedBox(width: 8),
+              Expanded(flex: 2, child: Row(children: amountFields)),
+            ])
+          else ...[
+            nameField,
+            const SizedBox(height: 8),
+            Row(children: amountFields),
+          ],
+          const SizedBox(height: 10),
+          if (list.tasks.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 24),
+              child: Text('Danh sách trống. Gõ tên món ở trên để thêm.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: AppColors.muted)),
+            ),
+          for (final task in todo) _TaskRow(task: task),
+          if (done.isNotEmpty) ...[
+            const Divider(height: 24),
+            Text('Đã mua (${done.length})',
+                style: const TextStyle(
+                    color: AppColors.muted, fontWeight: FontWeight.w700)),
+            for (final task in done) _TaskRow(task: task),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _add(GroceryProvider grocery) async {
+    final name = _name.trim();
+    if (name.isEmpty) {
+      showToast(context, 'Nhập tên món cần mua');
+      return;
+    }
+    try {
+      await grocery.addShoppingTask(
+        listId: widget.list.id,
+        foodName: name,
+        quantity: _quantity.text.trim(),
+        unit: _unit,
+      );
+      setState(() {
+        _name = '';
+        _unit = '';
+        _quantity.text = '1';
+        _fieldKey++;
+      });
+    } catch (error) {
+      if (mounted) showToast(context, errorText(error));
+    }
+  }
+}
+
+class _TaskRow extends StatelessWidget {
+  const _TaskRow({required this.task});
 
   final ShoppingTask task;
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 13),
-      child: Row(
-        children: [
-          Icon(
-            task.completed
-                ? Icons.check_circle_rounded
-                : Icons.radio_button_unchecked_rounded,
-            color: task.completed ? AppColors.green : AppColors.muted,
-            size: 21,
+    final grocery = context.read<GroceryProvider>();
+    final busy = context.watch<GroceryProvider>().busyTaskIds.contains(task.id);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: busy ? null : () => _toggle(context, grocery),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: Row(children: [
+          Checkbox(
+            value: task.completed,
+            activeColor: AppColors.green,
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            onChanged: busy ? null : (_) => _toggle(context, grocery),
           ),
-          const SizedBox(width: 12),
           Expanded(
             child: Text(
               task.name,
               style: TextStyle(
-                fontSize: 14,
                 fontWeight: FontWeight.w600,
-                decoration: task.completed ? TextDecoration.lineThrough : null,
                 color: task.completed ? AppColors.muted : AppColors.ink,
+                decoration: task.completed ? TextDecoration.lineThrough : null,
               ),
             ),
           ),
-          Text(
-            '× ${task.quantity}',
-            style: const TextStyle(
-                color: AppColors.muted, fontWeight: FontWeight.w600),
+          Text(task.amountLabel,
+              style: const TextStyle(color: AppColors.muted)),
+          IconButton(
+            tooltip: 'Bỏ khỏi danh sách',
+            visualDensity: VisualDensity.compact,
+            onPressed: () async {
+              try {
+                await grocery.deleteShoppingTask(task.id);
+              } catch (error) {
+                if (context.mounted) showToast(context, errorText(error));
+              }
+            },
+            icon: const Icon(Icons.close_rounded, size: 18),
           ),
-        ],
+        ]),
       ),
     );
   }
-}
 
-class _EmptyShopping extends StatelessWidget {
-  const _EmptyShopping({required this.onCreate});
-
-  final VoidCallback onCreate;
-
-  @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 24),
-        child: Column(
-          children: [
-            const Icon(Icons.shopping_basket_outlined,
-                size: 38, color: AppColors.muted),
-            const SizedBox(height: 10),
-            const Text('Chưa có danh sách đi chợ',
-                style: TextStyle(fontWeight: FontWeight.w700)),
-            const SizedBox(height: 4),
-            const Text('Tạo danh sách và phân công mua sắm.',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: AppColors.muted, fontSize: 12)),
-            const SizedBox(height: 12),
-            OutlinedButton.icon(
-              onPressed: onCreate,
-              icon: const Icon(Icons.add_rounded),
-              label: const Text('Tạo danh sách'),
-            ),
-          ],
-        ),
-      ),
-    );
+  Future<void> _toggle(BuildContext context, GroceryProvider grocery) async {
+    final done = !task.completed;
+    try {
+      await grocery.setShoppingTaskDone(taskId: task.id, done: done);
+      if (context.mounted) {
+        showToast(
+            context,
+            done
+                ? 'Đã mua ${task.name}, đã thêm vào tủ lạnh'
+                : 'Đã bỏ đánh dấu ${task.name}');
+      }
+    } catch (error) {
+      if (context.mounted) showToast(context, errorText(error));
+    }
   }
-}
-
-class _EmptyTasks extends StatelessWidget {
-  const _EmptyTasks();
-
-  @override
-  Widget build(BuildContext context) {
-    return const SurfaceCard(
-      child: Padding(
-        padding: EdgeInsets.symmetric(vertical: 22),
-        child: Text(
-          'Danh sách chưa có món nào.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.muted),
-        ),
-      ),
-    );
-  }
-}
-
-class _ErrorPanel extends StatelessWidget {
-  const _ErrorPanel({required this.message, required this.onRetry});
-
-  final String message;
-  final Future<void> Function() onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return SurfaceCard(
-      child: Column(
-        children: [
-          Text(message,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: AppColors.red, fontSize: 12)),
-          TextButton.icon(
-            onPressed: onRetry,
-            icon: const Icon(Icons.refresh_rounded),
-            label: const Text('Thử lại'),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-String _errorMessage(Object error) =>
-    error.toString().replaceFirst('Exception: ', '');
-
-void _showMessage(BuildContext context, String message) {
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
 }
