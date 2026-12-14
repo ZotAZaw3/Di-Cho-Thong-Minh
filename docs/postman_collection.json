@@ -2024,6 +2024,11 @@
                   "key": "foodName",
                   "value": "",
                   "disabled": true
+                },
+                {
+                  "key": "used",
+                  "value": "true",
+                  "disabled": true
                 }
               ],
               "variable": []
@@ -2598,6 +2603,95 @@
             "body": {
               "mode": "raw",
               "raw": "{\n  \"listId\": 1,\n  \"date\": \"2026-12-12\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả về đúng format { code, message, data }', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.keys(['code', 'message', 'data']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#67 Đánh dấu đã lấy (chưa vào tủ lạnh; picked=false để bỏ)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shopping/task/pick/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shopping",
+                "task",
+                "pick",
+                ""
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Cần đăng nhập. Phải đang ở một nhóm gia đình.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"taskId\": 1,\n  \"picked\": true\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Trả về đúng format { code, message, data }', () => {",
+                  "  const body = pm.response.json();",
+                  "  pm.expect(body).to.have.keys(['code', 'message', 'data']);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "#68 Hoàn tất đi chợ: món đã lấy vào tủ lạnh",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/shopping/finish/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "shopping",
+                "finish",
+                ""
+              ],
+              "query": [],
+              "variable": []
+            },
+            "description": "Cần đăng nhập. Phải đang ở một nhóm gia đình.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"listId\": 1\n}"
             }
           },
           "event": [

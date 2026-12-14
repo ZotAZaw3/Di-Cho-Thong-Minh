@@ -84,6 +84,7 @@ export const presentTask = (t) => ({
   status: t.task_status,
   completed: t.task_status === 'done',
   isDone: t.task_status === 'done',
+  isPicked: t.task_status === 'in_progress',
   completedAt: t.completed_at,
   assignee: t.assigned_to ? { id: t.assigned_to, name: t.assignee_name } : null,
 });

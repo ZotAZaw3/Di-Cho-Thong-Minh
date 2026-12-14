@@ -17,7 +17,7 @@ và trả về:
 - Thực phẩm được gọi theo tên (`foodName`, không phân biệt hoa thường) hoặc `foodId`.
 - Số lượng nhận số hoặc chuỗi (`"10"`, `"1,5"`). Ngày nhận `YYYY-MM-DD`, chuỗi ISO hoặc timestamp.
 - Mọi object trả về có `id`, kèm tên trường tài liệu dùng (`listId`, `taskId`, `planId`, `recipeId`, `itemId`).
-- Số thứ tự: 1–49 theo tài liệu API môn học, 50–55 là API mở rộng trong sheet, 56–66 *(đề bài)* là API thêm để
+- Số thứ tự: 1–49 theo tài liệu API môn học, 50–55 là API mở rộng trong sheet, 56–68 *(đề bài)* là API thêm để
   phủ các chức năng còn thiếu trong đề bài IT4788 (công thức yêu thích, dùng lại danh sách, nấu từ tủ lạnh,
   rời nhóm, hộp thư thông báo, admin quản lý thực phẩm chung và cấu hình).
 
@@ -200,8 +200,8 @@ Nơi để: `fridge`/`freezer`/`pantry` hoặc `Tủ lạnh`/`Ngăn đông`/`T�
 | # | API | Auth | Body | Bí danh | Trả về |
 | --- | --- | --- | --- | --- | --- |
 | 30 | `POST fridge/` | Nhóm | `foodName` hoặc `foodId`, `quantity`, `unit?`, `useWithin?` (số ngày) hoặc `expiryDate?`, `storageLocation?`, `note?` | `location`, `unitName` | item |
-| 31 | `PUT fridge/` | Nhóm | `itemId`, `newQuantity?`, `newUnit?`, `newUseWithin?`/`newExpiryDate?`, `newNote?`, `newStorageLocation?`, `newFoodName?` | `id` | item |
-| 32 | `DELETE fridge/` | Nhóm | `foodName` (mọi món của thực phẩm đó) hoặc `itemId` | | `{ deleted: [id] }` |
+| 31 | `PUT fridge/` | Nhóm | `itemId`, `newQuantity?`, `newUnit?`, `newUseWithin?`/`newExpiryDate?`, `newNote?`, `newStorageLocation?`, `newFoodName?` | `id` | item. `newExpiryDate: null`, `newNote: null` = xóa hạn dùng, ghi chú |
+| 32 | `DELETE fridge/` | Nhóm | `foodName` (mọi món của thực phẩm đó) hoặc `itemId`; `used?` (`true` = đã dùng hết, tính vào tiêu thụ; mặc định là bỏ đi) | | `{ deleted: [id] }` |
 | 33 | `GET fridge/` | Nhóm | `?q&category&location` (`q` không phân biệt dấu) | | danh sách, hạn gần nhất trước |
 | 34 | `GET fridge/:foodName/` | Nhóm | | | danh sách của thực phẩm đó |
 
@@ -228,6 +228,8 @@ sao chép để dùng lại, hoặc mở lại bằng `PUT shopping/` với `sta
 | 41 | `PUT shopping/task/` | Nhóm | `taskId`, `newFoodName?`, `newQuantity?`, `newUnit?`, `newAssignToUsername?`, `isDone?` | | task |
 | 51 | `GET shopping/` *(mở rộng)* | Nhóm | `?status&date&mine` | | các list kèm `tasks` |
 | 52 | `PUT shopping/task/done/` *(mở rộng)* | Nhóm | `taskId`, `done?` (mặc định `true`, `false` = hoàn tác), `expiryDate?`, `storageLocation?`, `totalCost?` | | task; món được cộng vào tủ lạnh |
+| 67 | `PUT shopping/task/pick/` *(mở rộng)* | Nhóm | `taskId`, `picked?` (mặc định `true`) | | task (`isPicked`, `status: in_progress`); chưa vào tủ lạnh |
+| 68 | `POST shopping/finish/` *(mở rộng)* | Nhóm | `listId` | | list kèm `added`, `remaining`; món đã lấy được cộng vào tủ lạnh, món chưa lấy ở lại; chưa lấy món nào: `00900` |
 | 59 | `POST shopping/copy/` *(đề bài)* | Nhóm | `listId`, `newName?`, `date?`, `assignToUsername?` | `id`, `name`, `shoppingDate` | list mới (mã tạo mới), mọi món chưa mua; `skippedFoods` nếu có thực phẩm đã bị xóa |
 
 ## 9. Bữa ăn
@@ -239,11 +241,11 @@ Bữa: `breakfast`/`lunch`/`dinner` hoặc `sáng`/`trưa`/`tối`/`Bữa sáng`
 | --- | --- | --- | --- | --- | --- |
 | 42 | `POST meal/` | Nhóm | `foodName?`/`recipeId?`/`mealName?`, `timestamp` (ngày), `name` (bữa) | `date`, `mealType` | plan |
 | 43 | `DELETE meal/` | Nhóm | `planId` | | `{ planId }` |
-| 44 | `PUT meal/` | Nhóm | `planId`, `newFoodName?`, `newRecipeId?`, `newMealName?`, `newName?` (bữa), `newTimestamp?` | | plan. Không có `planId` thì tạo mới (app hiện gọi như vậy) |
+| 44 | `PUT meal/` | Nhóm | `planId`, `newFoodName?`, `newRecipeId?`, `newMealName?`, `newName?` (bữa), `newTimestamp?` | | plan. `newRecipeId: null` bỏ liên kết công thức. Không có `planId` thì tạo mới (app hiện gọi như vậy) |
 | 45 | `GET meal/` | Nhóm | `?date` (mặc định hôm nay) hoặc `?from&to` (xem theo tuần, tối đa 62 ngày) | | các plan theo bữa |
 | 60 | `POST meal/cook/` *(đề bài)* | Nhóm | `planId`, `force?`, `quantity?` + `unit?` (khi món là thực phẩm) | `id`, `mealId` | `{ meal, used, missing }` |
 
-`POST meal/cook/`: đánh dấu đã nấu và trừ nguyên liệu khỏi tủ lạnh (món hết hạn sớm dùng trước), ghi vào thống kê
+`POST meal/cook/`: đánh dấu đã nấu và trừ nguyên liệu khỏi tủ lạnh (món hết hạn sớm dùng trước, bỏ qua món đã quá hạn), ghi vào thống kê
 tiêu thụ. Món là công thức: lượng theo khẩu phần (`servings` của plan / `servings` của công thức). Thiếu nguyên liệu
 bắt buộc thì trả `00900` với `data.missing: [{ foodName, unitName, need, have }]`; gửi `force: true` để vẫn nấu với
 phần đang có. Nấu lần hai: `00909`. Xóa món đã nấu chỉ hủy mục đó, lịch sử tiêu thụ giữ nguyên.

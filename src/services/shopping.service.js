@@ -225,6 +225,34 @@ export async function updateTask(user, group, input) {
   return presentTask(await shopping.findTask(group.id, result));
 }
 
+/** Đã lấy hàng ngoài chợ nhưng chưa chốt: chỉ đổi trạng thái (in_progress), chưa đụng tới tủ lạnh. */
+export async function setTaskPicked(group, { taskId, picked = true }) {
+  return withTransaction(async (db) => {
+    const task = await shopping.findTask(group.id, taskId, db, { lock: true });
+    if (!task) throw taskNotFound();
+    assertActive(await shopping.findList(group.id, task.shopping_list_id, db));
+    if (task.task_status === 'done') {
+      throw new ApiError('CONFLICT', { message: 'Mặt hàng này đã được thêm vào tủ lạnh', reason: 'done' });
+    }
+    await shopping.updateTask(task.id, { status: picked ? 'in_progress' : 'todo' }, db);
+    return presentTask(await shopping.findTask(group.id, task.id, db));
+  });
+}
+
+/** Hoàn tất đi chợ: mọi món đã lấy vào tủ lạnh trong một transaction; món chưa lấy ở lại danh sách. */
+export async function finishList(user, group, { listId }) {
+  return withTransaction(async (db) => {
+    const list = await shopping.findList(group.id, listId, db, { lock: true });
+    if (!list) throw listNotFound();
+    assertActive(list);
+    const picked = await shopping.listTasks(group.id, { listId: list.id, status: 'in_progress' }, db);
+    if (picked.length === 0) throw new ApiError('BAD_REQUEST', { message: 'Chưa đánh dấu món nào đã lấy' });
+    for (const t of picked) await setTaskDone(user, group, { taskId: t.id }, db);
+    const view = await listView(group, list.id, db);
+    return { ...view, added: picked.length, remaining: view.tasks.filter((t) => !t.completed).length };
+  });
+}
+
 /**
  * Đánh dấu đã mua → cộng vào tủ lạnh trong cùng transaction (T09.1).
  * Gọi lại nhiều lần vẫn chỉ cộng một lần: task đã 'done' thì bỏ qua, và inventory_logs có

@@ -32,13 +32,14 @@ export const insertItem = ({ planId, groupId, recipeId, foodId, title, servings,
     db,
   );
 
-export const updateItem = (id, { planId, recipeId, foodId, title, servings, note }, db) =>
+export const updateItem = (id, { planId, recipeId, foodId, clearLinks = false, title, servings, note }, db) =>
   query(
-    `UPDATE meal_plan_items SET meal_plan_id = COALESCE($2, meal_plan_id), recipe_id = COALESCE($3, recipe_id),
-       food_id = COALESCE($4, food_id), title = COALESCE($5, title), planned_servings = COALESCE($6, planned_servings),
+    `UPDATE meal_plan_items SET meal_plan_id = COALESCE($2, meal_plan_id),
+       recipe_id = CASE WHEN $8 THEN NULL ELSE COALESCE($3, recipe_id) END,
+       food_id = CASE WHEN $8 THEN $4 ELSE COALESCE($4, food_id) END, title = COALESCE($5, title), planned_servings = COALESCE($6, planned_servings),
        note = COALESCE($7, note)
      WHERE id = $1`,
-    [id, planId ?? null, recipeId ?? null, foodId ?? null, title ?? null, servings ?? null, note ?? null],
+    [id, planId ?? null, recipeId ?? null, foodId ?? null, title ?? null, servings ?? null, note ?? null, clearLinks],
     db,
   );
 
