@@ -68,6 +68,29 @@ describe.skipIf(!hasDb)('Nhóm 8 · Mua sắm', () => {
     expect(report.body.data.foods.find((f) => f.foodName === 'Trứng gà').purchased).toBe(10);
   });
 
+  it('đánh dấu đã lấy chưa vào tủ; hoàn tất mới cộng, món chưa lấy ở lại', async () => {
+    const { leader, members: [m1] } = await newFamily(1);
+    const list = (await call('post', '/shopping/', leader.token).send({ name: 'L' })).body.data;
+    const tasks = (await call('post', '/shopping/task/', leader.token).send({ listId: list.id, tasks: [{ foodName: 'Cam', quantity: 1 }, { foodName: 'Táo', quantity: 1 }] })).body.data;
+    const finish = () => call('post', '/shopping/finish/', m1.token).send({ listId: list.id });
+    expect((await finish()).status).toBe(400);
+
+    const pick = (picked) => call('put', '/shopping/task/pick/', m1.token).send({ taskId: tasks[0].id, picked });
+    expect((await pick(true)).body.data).toMatchObject({ isPicked: true, completed: false });
+    expect((await call('get', '/fridge/', leader.token)).body.data).toHaveLength(0);
+    expect((await pick(false)).body.data.status).toBe('todo');
+    await pick(true);
+    // Sửa số lượng sau khi đã lấy: tủ lạnh nhận số lượng cuối cùng.
+    await call('put', '/shopping/task/', m1.token).send({ taskId: tasks[0].id, newQuantity: 2 }).expect(200);
+
+    const [a, b] = await Promise.all([finish(), finish()]);
+    expect([a.status, b.status].sort()).toEqual([200, 400]);
+    expect((a.status === 200 ? a : b).body.data).toMatchObject({ added: 1, remaining: 1 });
+    const fridge = (await call('get', '/fridge/', leader.token)).body.data;
+    expect(fridge).toEqual([expect.objectContaining({ foodName: 'Cam', quantity: 2 })]);
+    expect((await pick(false)).status).toBe(409);
+  });
+
   it('sửa task, đổi người phụ trách danh sách, xóa task và danh sách; quyền', async () => {
     const { leader, members: [m1, m2] } = await newFamily(2);
     const list = (await call('post', '/shopping/', leader.token).send({ name: 'L', assignToUsername: m1.username })).body.data;

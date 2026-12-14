@@ -13,6 +13,8 @@ shoppingRouter.post('/shopping', member, validate(s.createList), c.createList);
 shoppingRouter.put('/shopping', member, validate(s.updateList), c.updateList);
 shoppingRouter.delete('/shopping', member, validate(s.listRef, 'input'), c.deleteList);
 shoppingRouter.post('/shopping/copy', member, validate(s.copyList), c.copyList);
+shoppingRouter.post('/shopping/finish', member, validate(s.listRef), c.finishList);
+shoppingRouter.put('/shopping/task/pick', member, validate(s.taskPick), c.setTaskPicked);
 
 shoppingRouter.post('/shopping/task', member, validate(s.createTasks), c.createTasks);
 shoppingRouter.get('/shopping/task', member, validate(s.taskQuery, 'query'), c.getTasks);

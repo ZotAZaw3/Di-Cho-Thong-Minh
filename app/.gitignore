@@ -50,3 +50,8 @@ app.*.map.json
 # Flutter SDK tải về khi build trên Vercel
 .flutter/
 .vercel/
+
+# Firebase (không commit)
+google-services.json
+GoogleService-Info.plist
+service-account*.json

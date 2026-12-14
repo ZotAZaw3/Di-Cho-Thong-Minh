@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { text, optText, id, quantity, date, storageLocation, withAliases, needOne } from './common.js';
+import { text, optText, id, quantity, date, bool, storageLocation, withAliases, needOne } from './common.js';
 
 // Nhóm 7. Tài liệu: foodName + useWithin (số ngày); app: foodId/foodName + expiryDate + storageLocation.
 const useWithin = z.coerce.number().int().min(-365).max(3650);
@@ -26,8 +26,9 @@ export const updateItem = needOne(
       newQuantity: quantity.optional(),
       newUnit: optText(60),
       newUseWithin: useWithin.optional(),
-      newExpiryDate: date.optional(),
-      newNote: optText(160),
+      // null = xóa hạn dùng / ghi chú đang có.
+      newExpiryDate: date.nullable().optional(),
+      newNote: optText(160).nullable(),
       newStorageLocation: storageLocation.optional(),
       newFoodName: optText(160),
     },
@@ -37,7 +38,7 @@ export const updateItem = needOne(
 
 export const deleteItem = withAliases(
   { itemId: ['id', 'fridgeItemId'] },
-  { itemId: id.optional(), foodName: optText(160) },
+  { itemId: id.optional(), foodName: optText(160), used: bool.optional() },
 ).refine((v) => v.itemId || v.foodName, { message: 'cần foodName hoặc itemId', path: ['foodName'] });
 
 export const listQuery = z.object({ q: optText(100), category: optText(100), location: storageLocation.optional() });

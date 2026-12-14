@@ -62,6 +62,22 @@ describe.skipIf(!hasDb)('Nhóm 7 · Tủ lạnh', () => {
     expect((await call('get', '/fridge/', leader.token)).body.data.map((i) => i.foodName)).toEqual(['Gạo']);
   });
 
+  it('xóa hạn dùng và ghi chú bằng null; dùng hết tính là tiêu thụ, không phải bỏ đi', async () => {
+    const { leader } = await newFamily();
+    const add = async (expiryDate) =>
+      (await call('post', '/fridge/', leader.token).send({ foodName: 'Cam', quantity: 1, expiryDate, note: 'ngọt' })).body.data;
+    const item = await add('2099-01-01');
+    const kept = await call('put', '/fridge/', leader.token).send({ itemId: item.id, newQuantity: 1 });
+    expect(kept.body.data).toMatchObject({ expiryDate: '2099-01-01', note: 'ngọt' });
+    const cleared = await call('put', '/fridge/', leader.token).send({ itemId: item.id, newExpiryDate: null, newNote: null });
+    expect(cleared.body.data).toMatchObject({ expiryDate: null, note: null });
+
+    await call('delete', '/fridge/', leader.token).send({ itemId: item.id, used: true }).expect(200);
+    await call('delete', '/fridge/', leader.token).send({ itemId: (await add('2099-02-01')).id }).expect(200);
+    const report = await call('get', '/report/', leader.token);
+    expect(report.body.data.summary).toMatchObject({ consumeEvents: 1, discardEvents: 1 });
+  });
+
   it('nhóm khác không đụng được món trong tủ', async () => {
     const a = await newFamily();
     const b = await newFamily();

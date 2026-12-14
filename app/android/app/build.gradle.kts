@@ -4,8 +4,15 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+val demoSigningFile = System.getenv("DICHO_DEMO_KEYSTORE_PATH")?.let { file(it) }
+    ?: file("demo-signing.keystore")
+
 android {
-    namespace = "com.example.smart_grocery"
+    namespace = "vn.it4788.dicho"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -16,7 +23,7 @@ android {
 
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.example.smart_grocery"
+        applicationId = "vn.it4788.dicho"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -29,11 +36,22 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (demoSigningFile.exists()) {
+            create("demoRelease") {
+                storeFile = demoSigningFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            // CI and local demo builds use the same configured demo key.
+            // A developer without that key can still build with their debug key.
+            signingConfig = signingConfigs.getByName(if (demoSigningFile.exists()) "demoRelease" else "debug")
         }
     }
 }
