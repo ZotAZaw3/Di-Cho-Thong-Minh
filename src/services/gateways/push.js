@@ -22,12 +22,22 @@ const INVALID_TOKEN_CODES = new Set([
   'messaging/invalid-argument',
 ]);
 
+/** Khóa service account: biến FIREBASE_SERVICE_ACCOUNT_JSON (JSON hoặc base64) trước, sau đó tới file. */
+export async function loadServiceAccount(source = env) {
+  const inline = source.FIREBASE_SERVICE_ACCOUNT_JSON?.trim();
+  if (inline) {
+    const text = inline.startsWith('{') ? inline : Buffer.from(inline, 'base64').toString('utf8');
+    return JSON.parse(text);
+  }
+  return JSON.parse(await readFile(source.FIREBASE_SERVICE_ACCOUNT_PATH, 'utf8'));
+}
+
 let messaging;
 async function getMessaging() {
   if (!messaging) {
     const { initializeApp, cert } = await import('firebase-admin/app');
     const { getMessaging: gm } = await import('firebase-admin/messaging');
-    const account = JSON.parse(await readFile(env.FIREBASE_SERVICE_ACCOUNT_PATH, 'utf8'));
+    const account = await loadServiceAccount();
     messaging = gm(initializeApp({ credential: cert(account) }, 'dicho'));
   }
   return messaging;

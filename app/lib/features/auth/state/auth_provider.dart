@@ -1,14 +1,20 @@
 import 'package:flutter/foundation.dart';
 
 import '../../../core/errors/api_exception.dart';
+import '../../../core/push/push_service.dart';
 import '../data/auth_repository.dart';
 
 enum AuthStatus { initializing, unauthenticated, authenticated, error }
 
 class AuthProvider extends ChangeNotifier {
-  AuthProvider({required AuthRepository repository}) : _repository = repository;
+  AuthProvider({required AuthRepository repository, PushService? push})
+      : _repository = repository,
+        _push = push;
 
   final AuthRepository _repository;
+
+  /// Thông báo đẩy: đăng ký thiết bị khi đăng nhập, hủy khi đăng xuất.
+  final PushService? _push;
 
   AuthStatus status = AuthStatus.initializing;
   bool isBusy = false;
@@ -32,6 +38,7 @@ class AuthProvider extends ChangeNotifier {
         if (!hasGroup) _groupId = null;
         await _repository.selectGroup(_groupId);
         status = AuthStatus.authenticated;
+        _push?.register();
       }
     } on ApiException catch (error) {
       if (error.isSessionInvalid) {
@@ -63,6 +70,7 @@ class AuthProvider extends ChangeNotifier {
       await _repository.selectGroup(null);
       user = await _repository.currentUser();
       status = AuthStatus.authenticated;
+      _push?.register();
     } catch (error) {
       needsVerification = error is ApiException && error.code == '00044';
       errorMessage = error is ApiException
@@ -152,18 +160,21 @@ class AuthProvider extends ChangeNotifier {
     user = const {};
     errorMessage = message;
     status = AuthStatus.unauthenticated;
+    await _push?.unregister();
     await _repository.clearSession();
     notifyListeners();
   }
 
   Future<void> deleteAccount() async {
     await _repository.deleteAccount();
+    await _push?.unregister();
     user = const {};
     status = AuthStatus.unauthenticated;
     notifyListeners();
   }
 
   Future<void> logout() async {
+    await _push?.unregister();
     await _repository.logout();
     user = const {};
     errorMessage = null;
