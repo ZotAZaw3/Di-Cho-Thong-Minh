@@ -3,7 +3,7 @@ import { jwtSecret } from '../config/env.js';
 import { withTransaction } from '../config/db.js';
 import { auth } from './gateways/index.js';
 import * as users from '../repositories/user.repository.js';
-import { findActiveMembership } from '../repositories/group.repository.js';
+import { listMemberships } from '../repositories/group.repository.js';
 import { presentUser } from '../models/presenters.js';
 import { ApiError } from '../utils/response.js';
 import { isJwtExpired } from '../utils/jwt.js';
@@ -83,7 +83,7 @@ export async function login({ email, password, deviceId }) {
     refreshToken: tokens.refreshToken,
     expiresIn: tokens.expiresIn,
     tokenType: 'Bearer',
-    user: presentUser(user, await findActiveMembership(user.id)),
+    user: presentUser(user, await listMemberships(user.id)),
   };
 }
 

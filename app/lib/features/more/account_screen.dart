@@ -31,7 +31,9 @@ class AccountScreen extends StatelessWidget {
                     Clipboard.setData(ClipboardData(text: auth.username));
                     showToast(context, 'Đã sao chép username');
                   },
-                  child: Text('@${auth.username}  ⧉',
+                  child: Text(auth.hasUsername
+                          ? '@${auth.username}  ⧉'
+                          : 'Chưa đặt username',
                       style: const TextStyle(
                           color: AppColors.green, fontWeight: FontWeight.w600)),
                 ),
@@ -89,7 +91,8 @@ class AccountScreen extends StatelessWidget {
   Future<void> _editProfile(BuildContext context) async {
     final auth = context.read<AuthProvider>();
     final name = TextEditingController(text: auth.displayName);
-    final username = TextEditingController(text: auth.username);
+    final username = TextEditingController(
+        text: auth.hasUsername ? auth.username : '');
     await showAdaptiveForm<void>(
       context: context,
       title: 'Hồ sơ',

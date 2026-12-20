@@ -13,7 +13,13 @@ class AuthProvider extends ChangeNotifier {
   AuthStatus status = AuthStatus.initializing;
   bool isBusy = false;
   String? errorMessage;
+
+  /// Đăng nhập đúng nhưng email chưa xác minh: cho mở lại màn nhập mã.
+  bool needsVerification = false;
   Map<String, dynamic> user = const {};
+
+  /// Nhóm gia đình đang chọn; null thì app hiện màn chọn nhóm.
+  String? _groupId;
 
   Future<void> restoreSession() async {
     try {
@@ -22,6 +28,9 @@ class AuthProvider extends ChangeNotifier {
         status = AuthStatus.unauthenticated;
       } else {
         user = await _repository.currentUser();
+        _groupId = await _repository.readGroupId();
+        if (!hasGroup) _groupId = null;
+        await _repository.selectGroup(_groupId);
         status = AuthStatus.authenticated;
       }
     } on ApiException catch (error) {
@@ -45,12 +54,17 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     isBusy = true;
     errorMessage = null;
+    needsVerification = false;
     notifyListeners();
     try {
       await _repository.login(email: email, password: password);
+      // Đăng nhập mới thì luôn chọn lại nhóm.
+      _groupId = null;
+      await _repository.selectGroup(null);
       user = await _repository.currentUser();
       status = AuthStatus.authenticated;
     } catch (error) {
+      needsVerification = error is ApiException && error.code == '00044';
       errorMessage = error is ApiException
           ? error.message
           : 'Đăng nhập không thành công: $error';
@@ -91,6 +105,22 @@ class AuthProvider extends ChangeNotifier {
   /// Tải lại hồ sơ (sau khi tạo/rời nhóm, sửa tên...).
   Future<void> refreshUser() async {
     user = await _repository.currentUser();
+    // Nhóm đang chọn không còn (vừa rời, bị mời ra): về màn chọn nhóm.
+    if (_groupId != null && !hasGroup) return exitGroup();
+    notifyListeners();
+  }
+
+  /// Vào trang chính của một nhóm.
+  Future<void> enterGroup(String id) async {
+    _groupId = id;
+    await _repository.selectGroup(id);
+    notifyListeners();
+  }
+
+  /// Quay về màn chọn nhóm gia đình.
+  Future<void> exitGroup() async {
+    _groupId = null;
+    await _repository.selectGroup(null);
     notifyListeners();
   }
 
@@ -102,9 +132,29 @@ class AuthProvider extends ChangeNotifier {
   Future<void> changePassword({
     required String currentPassword,
     required String newPassword,
-  }) =>
-      _repository.changePassword(
-          currentPassword: currentPassword, newPassword: newPassword);
+  }) async {
+    await _repository.changePassword(
+        currentPassword: currentPassword, newPassword: newPassword);
+    // Server hủy mọi token cũ: đăng nhập lại ngay để người dùng không bị gián đoạn.
+    try {
+      await _repository.login(
+          email: (user['email'] ?? '').toString(), password: newPassword);
+    } catch (_) {
+      await sessionExpired('Đã đổi mật khẩu. Hãy đăng nhập lại.');
+    }
+  }
+
+  /// Phiên không còn hợp lệ: về màn đăng nhập kèm lý do.
+  Future<void> sessionExpired(
+      [String message =
+          'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.']) async {
+    if (status != AuthStatus.authenticated) return;
+    user = const {};
+    errorMessage = message;
+    status = AuthStatus.unauthenticated;
+    await _repository.clearSession();
+    notifyListeners();
+  }
 
   Future<void> deleteAccount() async {
     await _repository.deleteAccount();
@@ -132,27 +182,32 @@ class AuthProvider extends ChangeNotifier {
     return name.isEmpty ? 'Bạn' : name;
   }
 
-  Map<String, dynamic> get group {
-    final value = user['group'];
-    if (value is Map<String, dynamic>) return value;
-    if (value is Map) return Map<String, dynamic>.from(value);
-    return const {};
-  }
+  /// Mọi nhóm gia đình đang tham gia: { id, name, role, memberCount }.
+  List<Map<String, dynamic>> get groups => [
+        for (final g in (user['groups'] as List?) ?? const [])
+          if (g is Map) Map<String, dynamic>.from(g),
+      ];
+
+  /// Nhóm đang chọn, rỗng khi chưa chọn.
+  Map<String, dynamic> get group => groups.firstWhere(
+        (g) => _groupId != null && '${g['id']}' == _groupId,
+        orElse: () => const {},
+      );
 
   bool get hasGroup => group.isNotEmpty;
 
+  /// Định danh để người nhà mời vào nhóm: username, chưa đặt thì dùng cả email
+  /// (server tìm được theo một trong hai).
   String get username {
     final value = (user['username'] ?? '').toString().trim();
-    if (value.isNotEmpty) return value;
-    final email = (user['email'] ?? '').toString();
-    return email.contains('@') ? email.substring(0, email.indexOf('@')) : email;
+    return value.isNotEmpty ? value : (user['email'] ?? '').toString();
   }
 
+  bool get hasUsername =>
+      (user['username'] ?? '').toString().trim().isNotEmpty;
+
   bool get isGroupLeader =>
-      (group['role'] ?? user['groupRole'] ?? user['group_role'])
-          ?.toString()
-          .toLowerCase() ==
-      'leader';
+      group['role']?.toString().toLowerCase() == 'leader';
 
   bool get isSystemAdmin =>
       (user['role'] ?? user['systemRole'] ?? user['system_role'])

@@ -1,11 +1,12 @@
 import { z } from 'zod';
 import { CODES, API_CODES } from '../utils/codes.js';
+import { GROUP_HEADER } from '../middlewares/groupGuard.js';
 
 // Tài liệu OpenAPI 3.1 sinh từ chính các route và schema zod đang chạy, nên không lệch với code.
 // Xem tại GET /it4788/docs (Swagger UI) hoặc tải GET /it4788/openapi.json (import thẳng vào Postman).
 // `npm run docs:export` ghi ra docs/openapi.json và docs/postman_collection.json.
 
-// [số thứ tự theo sheet "Theo dõi API", nhóm, mô tả]. 50–55: API mở rộng; 56–66: bổ sung theo đề bài.
+// [số thứ tự theo sheet "Theo dõi API", nhóm, mô tả]. 50–55: API mở rộng; 56–72: bổ sung theo đề bài.
 const CATALOG = {
   'GET /health': [0, '0. Hệ thống', 'Kiểm tra server'],
   'POST /user/login': [1, '1. Xác thực', 'Đăng nhập'],
@@ -17,7 +18,7 @@ const CATALOG = {
   'POST /user/change-password': [7, '2. Tài khoản', 'Đổi mật khẩu'],
   'PUT /user': [8, '2. Tài khoản', 'Sửa thông tin cá nhân (form-data, ảnh ở trường image)'],
   'POST /user/group': [9, '3. Nhóm gia đình', 'Tạo nhóm (người tạo là trưởng nhóm)'],
-  'POST /user/group/add': [10, '3. Nhóm gia đình', 'Thêm thành viên'],
+  'POST /user/group/add': [10, '3. Nhóm gia đình', 'Mời thành viên (người được mời chấp nhận thì mới vào nhóm)'],
   'DELETE /user/group': [11, '3. Nhóm gia đình', 'Xóa thành viên'],
   'GET /user/group': [12, '3. Nhóm gia đình', 'Xem nhóm và thành viên'],
   'GET /user': [13, '2. Tài khoản', 'Thông tin người dùng hiện tại'],
@@ -71,6 +72,12 @@ const CATALOG = {
   'POST /meal/cook': [60, '9. Bữa ăn', 'Nấu xong: trừ nguyên liệu khỏi tủ lạnh'],
   'POST /user/group/leave': [61, '3. Nhóm gia đình', 'Rời nhóm'],
   'PUT /user/group/leader': [62, '3. Nhóm gia đình', 'Chuyển quyền trưởng nhóm'],
+  'GET /user/invitation': [69, '3. Nhóm gia đình', 'Lời mời vào nhóm đang chờ tôi trả lời'],
+  'POST /user/invitation/accept': [70, '3. Nhóm gia đình', 'Chấp nhận lời mời'],
+  'POST /user/invitation/decline': [71, '3. Nhóm gia đình', 'Từ chối lời mời'],
+  'DELETE /user/group/invitation': [72, '3. Nhóm gia đình', 'Thu hồi lời mời đã gửi'],
+  'PUT /shopping/task/pick': [67, '8. Mua sắm', 'Đánh dấu đã lấy (chưa vào tủ lạnh; picked=false để bỏ)'],
+  'POST /shopping/finish': [68, '8. Mua sắm', 'Hoàn tất đi chợ: món đã lấy vào tủ lạnh'],
   'GET /notification': [63, '12. Thông báo', 'Hộp thư thông báo nhắc hết hạn'],
   'PUT /notification/read': [64, '12. Thông báo', 'Đánh dấu đã đọc (bỏ trống ids = tất cả)'],
   'GET /admin/food': [65, '4, 5. Admin', 'Danh mục thực phẩm chung'],
@@ -92,6 +99,8 @@ export const EXAMPLES = {
   'POST /user/group': { name: 'Gia đình tôi' },
   'POST /user/group/add': { username: 'minh@dicho.local' },
   'PUT /user/group/leader': { username: 'minh@dicho.local' },
+  'POST /user/invitation/accept': { invitationId: 1 },
+  'POST /user/invitation/decline': { invitationId: 1 },
   'PUT /user/device': { token: 'fcm-token-cua-may', platform: 'android' },
   'POST /admin/category': { name: 'Đồ đông lạnh', description: 'Thực phẩm cấp đông' },
   'PUT /admin/category': { oldName: 'Đồ đông lạnh', newName: 'Đông lạnh' },
@@ -106,6 +115,8 @@ export const EXAMPLES = {
   'POST /shopping': { name: 'Đi chợ cuối tuần', assignToUsername: 'minh@dicho.local', date: '2026-12-05' },
   'PUT /shopping': { listId: 1, newName: 'Đi chợ thứ bảy', status: 'active' },
   'POST /shopping/copy': { listId: 1, date: '2026-12-12' },
+  'PUT /shopping/task/pick': { taskId: 1, picked: true },
+  'POST /shopping/finish': { listId: 1 },
   'POST /shopping/task': { listId: 1, tasks: [{ foodName: 'Cà chua', quantity: 0.5, unit: 'kg' }, { foodName: 'Trứng gà', quantity: 1, unit: 'hộp' }] },
   'PUT /shopping/task': { taskId: 1, newQuantity: 2 },
   'PUT /shopping/task/done': { taskId: 1, done: true, expiryDate: '2026-12-10', storageLocation: 'Tủ lạnh', totalCost: 35000 },
@@ -125,7 +136,7 @@ export const EXAMPLES = {
 
 const AUTH_NOTE = {
   requireAuth: 'Cần đăng nhập.',
-  requireGroup: 'Phải đang ở một nhóm gia đình.',
+  requireGroup: 'Phải đang ở một nhóm gia đình; ở nhiều nhóm thì gửi header `X-Group-Id` để chọn nhóm.',
   requireLeader: 'Chỉ trưởng nhóm.',
   adminOnly: 'Chỉ admin (00019).',
 };
@@ -177,7 +188,7 @@ const CASE = {
   'FORBIDDEN:assign': 'Không có quyền giao cho người khác',
   CONFLICT: 'Trùng dữ liệu',
   NO_GROUP: 'Chưa vào nhóm',
-  ALREADY_IN_GROUP: 'Đã ở trong một nhóm',
+  ALREADY_IN_GROUP: 'Đã ở trong nhóm',
   INVALID_CREDENTIALS: 'Sai email hoặc mật khẩu',
   EMAIL_NOT_CONFIRMED: 'Email chưa xác minh',
   EMAIL_EXISTS: 'Email đã tồn tại',
@@ -244,6 +255,9 @@ function operation({ method, path, handlers }) {
       op.requestBody = { required: true, content };
     }
   }
+  if (names.includes('requireGroup')) {
+    params.push({ name: GROUP_HEADER, in: 'header', required: false, schema: { type: 'integer' }, description: 'Nhóm đang chọn; bắt buộc khi ở từ 2 nhóm' });
+  }
   if (params.length) op.parameters = params;
   return op;
 }
@@ -266,12 +280,12 @@ export function buildOpenApi(apiRouter, prefix) {
       title: 'Đi chợ tiện lợi API (IT4788, nhóm 4)',
       version: '1.0.0',
       description: [
-        'Mọi API trả về `{ code, message, data }`. API #1–49 theo tài liệu môn học, #50–55 mở rộng (sheet), #56–66 bổ sung theo đề bài.',
+        'Mọi API trả về `{ code, message, data }`. API #1–49 theo tài liệu môn học, #50–55 mở rộng (sheet), #56–72 bổ sung theo đề bài.',
         'Body nhận tên trường theo tài liệu; tên app nhánh fe-tien dùng cũng được nhận (xem docs/api.md).',
         '',
         'Mã response theo bảng mã của file mô tả API môn học: mỗi API #1–49 có mã thành công và mã lỗi riêng',
         '(ghi trong phần mô tả của từng API). Bảng dưới là mã chung, dùng khi API không có mã riêng cho trường hợp đó',
-        '(gồm API #50–66). Dải 009xx là mã riêng của nhóm, tài liệu không có.',
+        '(gồm API #50–72). Dải 009xx là mã riêng của nhóm, tài liệu không có.',
         '',
         '| code | HTTP | Tên | Message |',
         '| --- | --- | --- | --- |',

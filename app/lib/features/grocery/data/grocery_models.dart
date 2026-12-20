@@ -4,6 +4,7 @@ class FoodItem {
     required this.name,
     this.category = '',
     this.unit = '',
+    this.units = const {},
   });
 
   final String id;
@@ -11,12 +12,30 @@ class FoodItem {
   final String category;
   final String unit;
 
+  /// Đơn vị dùng được → số đơn vị gốc (vd. trứng: {quả: 1, hộp: 10}).
+  final Map<String, double> units;
+
+  bool accepts(String unitName) =>
+      unitName.toLowerCase() == unit.toLowerCase() ||
+      units.keys.any((u) => u.toLowerCase() == unitName.toLowerCase());
+
+  double factorOf(String unitName) {
+    for (final entry in units.entries) {
+      if (entry.key.toLowerCase() == unitName.toLowerCase()) return entry.value;
+    }
+    return 1;
+  }
+
   factory FoodItem.fromJson(Map<String, dynamic> json) {
     return FoodItem(
       id: _string(json['id'] ?? json['foodId'] ?? json['food_id']),
       name: _string(json['foodName'] ?? json['name'] ?? json['food_name']),
       category: _optionName(json['categoryName'] ?? json['category']),
       unit: _optionName(json['unitName'] ?? json['unit']),
+      units: {
+        for (final u in _records(json['units']))
+          _string(u['unitName']): double.tryParse('${u['factor']}') ?? 1,
+      },
     );
   }
 }
@@ -132,13 +151,30 @@ class ShoppingTask {
     required this.quantity,
     this.unit = '',
     this.completed = false,
+    this.picked = false,
   });
 
   final String id;
   final String name;
   final String quantity;
   final String unit;
+
+  /// Đã vào tủ lạnh.
   final bool completed;
+
+  /// Đã lấy ngoài chợ, chờ "Hoàn tất đi chợ" mới vào tủ lạnh.
+  final bool picked;
+
+  bool get isTodo => !completed && !picked;
+
+  ShoppingTask copyWith({bool? picked}) => ShoppingTask(
+        id: id,
+        name: name,
+        quantity: quantity,
+        unit: unit,
+        completed: completed,
+        picked: picked ?? this.picked,
+      );
 
   String get amountLabel => unit.isEmpty ? quantity : '$quantity $unit';
 
@@ -151,6 +187,7 @@ class ShoppingTask {
       completed: json['completed'] == true ||
           json['isCompleted'] == true ||
           json['isDone'] == true,
+      picked: json['isPicked'] == true,
     );
   }
 }
@@ -173,6 +210,7 @@ class ShoppingList {
   final List<ShoppingTask> tasks;
 
   int get doneCount => tasks.where((task) => task.completed).length;
+  int get pickedCount => tasks.where((task) => task.picked).length;
   bool get isFinished => tasks.isNotEmpty && doneCount == tasks.length;
   DateTime? get date => DateTime.tryParse(dateLabel);
 
@@ -281,7 +319,7 @@ class RecipeIngredient {
 
   Map<String, dynamic> toJson() => {
         'foodName': name,
-        if (double.tryParse(quantity) != null) 'quantity': double.parse(quantity),
+        if (parseQuantity(quantity) != null) 'quantity': parseQuantity(quantity),
         if (unit.isNotEmpty) 'unit': unit,
       };
 }
@@ -429,6 +467,13 @@ String _string(dynamic value, {String fallback = ''}) {
   if (value == null || value.toString().isEmpty) return fallback;
   return value.toString();
 }
+
+/// Số lượng người dùng gõ: nhận cả "1.5" và "1,5".
+double? parseQuantity(String text) =>
+    double.tryParse(text.trim().replaceAll(',', '.'));
+
+/// Số lượng hiển thị gọn: 2, 0.3.
+String formatQuantity(double value) => _number(value);
 
 /// Số từ API (0.30000000000000004, 2.0) hiển thị gọn: 0.3, 2.
 String _number(dynamic value, {String fallback = ''}) {

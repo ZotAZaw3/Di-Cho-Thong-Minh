@@ -4,7 +4,10 @@ import 'package:provider/provider.dart';
 import '../../app/theme/app_theme.dart';
 import '../../shared/widgets/app_components.dart';
 import '../grocery/data/grocery_models.dart';
+import '../grocery/data/ingredient_check.dart';
 import '../grocery/state/grocery_provider.dart';
+import '../recipes/recipes_screen.dart'
+    show BuyMissingButton, IngredientNeedRow, SuggestionCard, openRecipe;
 
 const _mealIcons = {
   'breakfast': Icons.free_breakfast_outlined,
@@ -36,6 +39,12 @@ class _MealsScreenState extends State<MealsScreen> {
     final wide = isWide(context);
     final weekEnd = _weekStart.add(const Duration(days: 6));
     final today = DateUtils.dateOnly(DateTime.now());
+    final needs = grocery.upcomingMealNeeds();
+    final weekNeeds = [
+      for (final meal in grocery.mealPlans)
+        if (meal.date != null && startOfWeek(meal.date!) == _weekStart)
+          ...?needs[meal.id],
+    ];
 
     final weekNav = Row(children: [
       IconButton.outlined(
@@ -70,9 +79,14 @@ class _MealsScreenState extends State<MealsScreen> {
     return PageBody(
       onRefresh: () => grocery.loadMeals(around: _day),
       children: [
-        const PageHeader(
+        PageHeader(
           title: 'Bữa ăn',
           subtitle: 'Lên thực đơn cả tuần, chọn món từ công thức hoặc tự gõ',
+          action: PrimaryAction(
+            label: 'Gợi ý món',
+            icon: Icons.auto_awesome,
+            onPressed: () => _suggest(_day.isBefore(today) ? today : _day),
+          ),
         ),
         weekNav,
         const SizedBox(height: 12),
@@ -83,8 +97,16 @@ class _MealsScreenState extends State<MealsScreen> {
                 message: grocery.mealsError!,
                 onRetry: () => grocery.loadMeals(around: _day)),
           ),
+        if (weekNeeds.any((n) => n.isMissing)) ...[
+          _WeekMissing(needs: weekNeeds),
+          const SizedBox(height: 12),
+        ],
         if (wide)
-          _WeekGrid(weekStart: _weekStart, onAdd: _add, onOpen: _openMeal)
+          _WeekGrid(
+              weekStart: _weekStart,
+              needs: needs,
+              onAdd: _add,
+              onOpen: _openMeal)
         else ...[
           _DayStrip(
             weekStart: _weekStart,
@@ -101,6 +123,7 @@ class _MealsScreenState extends State<MealsScreen> {
             _MealSlot(
               code: code,
               meals: _mealsOn(grocery.mealPlans, _day, code),
+              needs: needs,
               onAdd: () => _add(_day, code),
               onOpen: _openMeal,
             ),
@@ -114,15 +137,54 @@ class _MealsScreenState extends State<MealsScreen> {
   Future<void> _add(DateTime day, String code) =>
       showMealForm(context, date: day, mealCode: code);
 
+  /// Món nấu được từ đồ trong tủ; chọn một món thì mở form xếp vào thực đơn.
+  Future<void> _suggest(DateTime day) async {
+    final grocery = context.read<GroceryProvider>();
+    grocery.loadSuggestions();
+    final recipe = await showAdaptiveForm<Recipe>(
+      context: context,
+      title: 'Gợi ý từ đồ trong tủ',
+      builder: (ctx, _) {
+        final items = ctx.watch<GroceryProvider>().suggestions;
+        if (items.isEmpty) {
+          return const Text(
+            'Chưa có món nào dùng được đồ đang có. Thêm đồ vào tủ lạnh hoặc thêm công thức nhé.',
+            style: TextStyle(color: AppColors.muted),
+          );
+        }
+        return Column(children: [
+          for (final s in items)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 10),
+              child: SuggestionCard(
+                suggestion: s,
+                actionLabel: 'Chọn món này',
+                onPick: () => Navigator.pop(ctx, s.recipe),
+              ),
+            ),
+        ]);
+      },
+    );
+    if (recipe != null && mounted) {
+      await showMealForm(context, date: day, recipe: recipe);
+    }
+  }
+
   Future<void> _openMeal(MealPlan meal) async {
     final grocery = context.read<GroceryProvider>();
     final recipe = grocery.recipeById(meal.recipeId);
+    final needs = recipe == null || meal.cooked
+        ? const <IngredientNeed>[]
+        : grocery.upcomingMealNeeds()[meal.id] ??
+            grocery.needsFor(recipe, servings: meal.servings);
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
+      isScrollControlled: true,
+      useSafeArea: true,
       constraints: const BoxConstraints(maxWidth: 520),
       builder: (ctx) => SafeArea(
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
           ListTile(
             title: Text(meal.title,
                 style: const TextStyle(fontWeight: FontWeight.w700)),
@@ -130,6 +192,28 @@ class _MealsScreenState extends State<MealsScreen> {
                 '${meal.mealType} · ${meal.date == null ? '' : fullDate(meal.date!)}'
                 '${meal.servings.isEmpty ? '' : ' · ${meal.servings} phần'}'),
           ),
+          if (needs.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Column(children: [
+                for (final need in needs) IngredientNeedRow(need: need),
+              ]),
+            ),
+          if (needs.any((n) => n.needsBuying))
+            ListTile(
+              leading: const Icon(Icons.add_shopping_cart_rounded,
+                  color: AppColors.blue),
+              title: const Text('Mua nguyên liệu còn thiếu'),
+              subtitle: const Text('Thêm vào danh sách đi chợ'),
+              onTap: () => Navigator.pop(ctx, 'buy'),
+            ),
+          if (recipe != null)
+            ListTile(
+              leading: const Icon(Icons.menu_book_outlined,
+                  color: AppColors.green),
+              title: const Text('Xem công thức'),
+              onTap: () => Navigator.pop(ctx, 'recipe'),
+            ),
           if (recipe != null && !meal.cooked)
             ListTile(
               leading: const Icon(Icons.local_fire_department_outlined,
@@ -148,14 +232,29 @@ class _MealsScreenState extends State<MealsScreen> {
             title: const Text('Bỏ khỏi thực đơn'),
             onTap: () => Navigator.pop(ctx, 'delete'),
           ),
-        ]),
+        ])),
       ),
     );
     if (!mounted || action == null) return;
     try {
       switch (action) {
+        case 'buy':
+          final message = await grocery.addNeedsToShopping(needs);
+          if (mounted) showToast(context, message);
+        case 'recipe':
+          await openRecipe(context, recipe!.id);
         case 'cook':
-          await grocery.cookMeal(meal.id);
+          final short = needs.where((n) => n.isMissing).map((n) => n.name);
+          if (short.isNotEmpty) {
+            final ok = await confirmAction(context,
+                title: 'Vẫn nấu khi thiếu đồ?',
+                message:
+                    'Tủ lạnh thiếu: ${short.join(', ')}. Chỉ trừ phần đang có.',
+                confirmLabel: 'Vẫn nấu',
+                destructive: false);
+            if (!ok) return;
+          }
+          await grocery.cookMeal(meal.id, force: short.isNotEmpty);
           if (mounted) {
             showToast(context, 'Đã trừ nguyên liệu của ${meal.title}');
           }
@@ -270,12 +369,14 @@ class _MealSlot extends StatelessWidget {
   const _MealSlot({
     required this.code,
     required this.meals,
+    required this.needs,
     required this.onAdd,
     required this.onOpen,
   });
 
   final String code;
   final List<MealPlan> meals;
+  final Map<String, List<IngredientNeed>> needs;
   final VoidCallback onAdd;
   final ValueChanged<MealPlan> onOpen;
 
@@ -293,7 +394,10 @@ class _MealSlot extends StatelessWidget {
             ]),
             const SizedBox(height: 8),
             for (final meal in meals)
-              _MealChip(meal: meal, onTap: () => onOpen(meal)),
+              _MealChip(
+                  meal: meal,
+                  needs: needs[meal.id],
+                  onTap: () => onOpen(meal)),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -311,11 +415,37 @@ class _MealSlot extends StatelessWidget {
 
 class _MealChip extends StatelessWidget {
   const _MealChip(
-      {required this.meal, required this.onTap, this.compact = false});
+      {required this.meal,
+      required this.onTap,
+      this.needs,
+      this.compact = false});
 
   final MealPlan meal;
+
+  /// null: món tự gõ, đã nấu hoặc đã qua ngày, không có gì để báo.
+  final List<IngredientNeed>? needs;
   final VoidCallback onTap;
   final bool compact;
+
+  Widget _status(List<IngredientNeed> needs) {
+    final missing = needs.where((n) => n.isMissing).toList();
+    final buying = missing.every((n) => !n.needsBuying);
+    final (text, color) = missing.isEmpty
+        ? ('Đủ nguyên liệu', AppColors.green)
+        : buying
+            ? ('Chờ đi chợ', AppColors.blue)
+            : compact
+                ? ('Thiếu ${missing.length}', AppColors.orange)
+                : (
+                    'Thiếu ${missing.map((n) => n.name).join(', ')}',
+                    AppColors.orange
+                  );
+    return Text(text,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            color: color, fontSize: 11, fontWeight: FontWeight.w600));
+  }
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -337,12 +467,18 @@ class _MealChip extends StatelessWidget {
                         size: 16, color: AppColors.green),
                   ),
                 Expanded(
-                  child: Text(meal.title,
-                      maxLines: compact ? 2 : 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                          fontWeight: FontWeight.w600,
-                          fontSize: compact ? 12 : 14)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(meal.title,
+                          maxLines: compact ? 2 : 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              fontSize: compact ? 12 : 14)),
+                      if (needs != null && needs!.isNotEmpty) _status(needs!),
+                    ],
+                  ),
                 ),
                 if (!compact && meal.recipeId.isNotEmpty)
                   const Icon(Icons.menu_book_outlined,
@@ -354,15 +490,53 @@ class _MealChip extends StatelessWidget {
       );
 }
 
+/// Tổng nguyên liệu còn thiếu cho các món sắp nấu trong tuần đang xem.
+class _WeekMissing extends StatelessWidget {
+  const _WeekMissing({required this.needs});
+
+  final List<IngredientNeed> needs;
+
+  @override
+  Widget build(BuildContext context) {
+    final names = {
+      for (final n in needs)
+        if (n.needsBuying) n.name,
+    };
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            names.isEmpty
+                ? 'Nguyên liệu còn thiếu đã có trong danh sách đi chợ'
+                : 'Tuần này còn thiếu ${names.length} nguyên liệu',
+            style: TextStyle(
+                fontWeight: FontWeight.w700,
+                color: names.isEmpty ? AppColors.blue : AppColors.orange),
+          ),
+          if (names.isNotEmpty) ...[
+            const SizedBox(height: 4),
+            Text(names.join(', '),
+                style: const TextStyle(color: AppColors.muted)),
+          ],
+          BuyMissingButton(needs: needs, label: 'Thêm hết vào danh sách đi chợ'),
+        ],
+      ),
+    );
+  }
+}
+
 /// Lưới tuần cho máy tính: 7 cột ngày × 3 hàng bữa.
 class _WeekGrid extends StatelessWidget {
   const _WeekGrid({
     required this.weekStart,
+    required this.needs,
     required this.onAdd,
     required this.onOpen,
   });
 
   final DateTime weekStart;
+  final Map<String, List<IngredientNeed>> needs;
   final Future<void> Function(DateTime, String) onAdd;
   final ValueChanged<MealPlan> onOpen;
 
@@ -434,6 +608,7 @@ class _WeekGrid extends StatelessWidget {
                           for (final meal in cell)
                             _MealChip(
                                 meal: meal,
+                                needs: needs[meal.id],
                                 compact: true,
                                 onTap: () => onOpen(meal)),
                           IconButton(
@@ -471,11 +646,12 @@ Future<void> showMealForm(
   var code = mealLabels.containsKey(mealCode) ? mealCode : 'dinner';
   var day = DateUtils.dateOnly(date);
   var busy = false;
-  final cookable =
-      grocery.suggestions.where((s) => s.canCook).map((s) => s.recipe);
-  final quickPicks = {
-    for (final r in [...cookable, ...grocery.recipes]) r.id: r,
-  }.values.take(8).toList();
+  final suggestions = grocery.suggestions.take(6).toList();
+  final suggestedIds = {for (final s in suggestions) s.recipe.id};
+  final others = grocery.recipes
+      .where((r) => !suggestedIds.contains(r.id))
+      .take(8)
+      .toList();
 
   await showAdaptiveForm<void>(
     context: context,
@@ -493,23 +669,36 @@ Future<void> showMealForm(
             prefixIcon: Icon(Icons.restaurant_menu_rounded),
           ),
         ),
-        if (quickPicks.isNotEmpty && existing == null) ...[
-          const SizedBox(height: 10),
-          const Text('Chọn nhanh từ công thức',
-              style: TextStyle(color: AppColors.muted, fontSize: 12)),
-          const SizedBox(height: 6),
-          Wrap(spacing: 6, runSpacing: 6, children: [
-            for (final r in quickPicks)
-              ChoiceChip(
-                label: Text(r.name),
-                selected: recipeId == r.id,
-                onSelected: (_) => setState(() {
-                  recipeId = r.id;
-                  title.text = r.name;
-                }),
-              ),
-          ]),
-        ],
+        for (final (label, picks) in [
+          (
+            'Gợi ý từ đồ trong tủ',
+            [
+              for (final s in suggestions)
+                (
+                  s.recipe,
+                  s.canCook ? ' · đủ đồ' : ' · thiếu ${s.missing.length}'
+                ),
+            ]
+          ),
+          ('Công thức khác', [for (final r in others) (r, '')]),
+        ])
+          if (picks.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(label,
+                style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+            const SizedBox(height: 6),
+            Wrap(spacing: 6, runSpacing: 6, children: [
+              for (final (r, note) in picks)
+                ChoiceChip(
+                  label: Text('${r.name}$note'),
+                  selected: recipeId == r.id,
+                  onSelected: (_) => setState(() {
+                    recipeId = r.id;
+                    title.text = r.name;
+                  }),
+                ),
+            ]),
+          ],
         const SizedBox(height: 14),
         SegmentedButton<String>(
           showSelectedIcon: false,
@@ -545,6 +734,14 @@ Future<void> showMealForm(
                     showToast(ctx, 'Nhập tên món');
                     return;
                   }
+                  // Gõ đúng tên một công thức thì coi như chọn công thức đó.
+                  if (recipeId.isEmpty) {
+                    for (final r in grocery.recipes) {
+                      if (r.name.toLowerCase() == name.toLowerCase()) {
+                        recipeId = r.id;
+                      }
+                    }
+                  }
                   setState(() => busy = true);
                   try {
                     if (existing == null) {
@@ -560,6 +757,8 @@ Future<void> showMealForm(
                         title: name,
                         date: isoDate(day),
                         mealType: code,
+                        recipeId:
+                            recipeId == existing.recipeId ? null : recipeId,
                       );
                     }
                     if (ctx.mounted) Navigator.pop(ctx);

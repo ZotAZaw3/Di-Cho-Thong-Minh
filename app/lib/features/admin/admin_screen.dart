@@ -145,6 +145,12 @@ class _AdminScreenState extends State<AdminScreen> {
     );
   }
 
+  /// Server trả giờ UTC; hiển thị theo giờ của máy.
+  static String _localTime(Object? value) {
+    final time = DateTime.tryParse('$value')?.toLocal();
+    return time == null ? '' : time.toString().split('.').first;
+  }
+
   Widget _rowFor(Map<String, dynamic> row, String label) {
     switch (_tab) {
       case 0:
@@ -183,7 +189,7 @@ class _AdminScreenState extends State<AdminScreen> {
               color: ok ? AppColors.blue : AppColors.red),
           title: Text('${row['path']}', maxLines: 1, overflow: TextOverflow.ellipsis),
           subtitle: Text(
-              '${row['email'] ?? 'khách'} · ${row['status']} · ${row['durationMs']}ms · ${'${row['createdAt']}'.replaceFirst('T', ' ').split('.').first}'),
+              '${row['email'] ?? 'khách'} · ${row['status']} · ${row['durationMs']}ms · ${_localTime(row['createdAt'])}'),
         );
       default:
         final name = '${row['name']}';

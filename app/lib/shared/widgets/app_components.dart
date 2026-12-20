@@ -306,6 +306,18 @@ class ErrorPanel extends StatelessWidget {
 }
 
 /// Nhãn nhỏ có màu (trạng thái hạn dùng, số lượng...).
+/// Chấm số lượng trên icon; 0 thì ẩn.
+class CountBadge extends StatelessWidget {
+  const CountBadge(this.count, {required this.child, super.key});
+
+  final int count;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      Badge(isLabelVisible: count > 0, label: Text('$count'), child: child);
+}
+
 class Pill extends StatelessWidget {
   const Pill(this.text, {this.color = AppColors.green, this.background, super.key});
 

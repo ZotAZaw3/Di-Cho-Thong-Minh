@@ -8,6 +8,7 @@ import '../auth/state/auth_provider.dart';
 import '../fridge/fridge_screen.dart';
 import '../grocery/state/grocery_provider.dart';
 import '../group/group_screen.dart';
+import '../group/invitations_screen.dart';
 import '../group/state/group_provider.dart';
 import '../meals/meals_screen.dart';
 import '../more/account_screen.dart';
@@ -28,6 +29,7 @@ enum AppSection {
   foods('Thực phẩm', Icons.category_outlined, Icons.category_rounded),
   stats('Thống kê', Icons.bar_chart_outlined, Icons.bar_chart_rounded),
   group('Nhóm gia đình', Icons.groups_2_outlined, Icons.groups_2_rounded),
+  invitations('Lời mời', Icons.mail_outline_rounded, Icons.mail_rounded),
   account('Tài khoản', Icons.account_circle_outlined, Icons.account_circle),
   admin('Quản trị', Icons.admin_panel_settings_outlined,
       Icons.admin_panel_settings);
@@ -51,6 +53,7 @@ enum AppSection {
         AppSection.foods => const FoodsScreen(),
         AppSection.stats => const StatsScreen(),
         AppSection.group => const GroupScreen(),
+        AppSection.invitations => const InvitationsScreen(),
         AppSection.account => const AccountScreen(),
         AppSection.admin => const AdminScreen(),
       };
@@ -70,18 +73,17 @@ class AppShell extends StatefulWidget {
 class _AppShellState extends State<AppShell> {
   AppSection _section = AppSection.today;
   bool _showMore = false;
-  Object? _loadedGroup;
 
-  /// Tải dữ liệu khi vào app và mỗi khi đổi nhóm (tạo nhóm / được mời / rời nhóm).
-  void _syncGroup(AuthProvider auth) {
-    final groupId = auth.group['id'];
-    if (groupId == _loadedGroup) return;
-    _loadedGroup = groupId;
-    if (groupId == null) return;
+  /// Vào một nhóm thì tải dữ liệu. Đổi nhóm luôn đi qua màn chọn nhóm nên shell được tạo lại.
+  @override
+  void initState() {
+    super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       context.read<GroceryProvider>().loadAll();
-      context.read<GroupProvider>().load();
+      context.read<GroupProvider>()
+        ..load()
+        ..loadInvitations();
     });
   }
 
@@ -113,12 +115,13 @@ class _AppShellState extends State<AppShell> {
   @override
   Widget build(BuildContext context) {
     final auth = context.watch<AuthProvider>();
-    _syncGroup(auth);
-    if (!auth.hasGroup) {
-      return const Scaffold(body: SafeArea(child: NoGroupView()));
-    }
     return isWide(context) ? _desktop(auth) : _phone(auth);
   }
+
+  /// Số lời mời đang chờ trả lời, hiện cạnh mục Lời mời.
+  int _badge(AppSection section) => section == AppSection.invitations
+      ? context.watch<GroupProvider>().invitations.length
+      : 0;
 
   Widget _bell() {
     final unread = context.watch<GroceryProvider>().unreadNotifications;
@@ -181,6 +184,22 @@ class _AppShellState extends State<AppShell> {
                   ],
                 ),
               ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 0, 10, 12),
+                child: extended
+                    ? OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                            minimumSize: const Size.fromHeight(44)),
+                        onPressed: auth.exitGroup,
+                        icon: const Icon(Icons.swap_horiz_rounded),
+                        label: const Text('Đổi nhóm gia đình'),
+                      )
+                    : IconButton(
+                        tooltip: 'Đổi nhóm gia đình',
+                        onPressed: auth.exitGroup,
+                        icon: const Icon(Icons.swap_horiz_rounded),
+                      ),
+              ),
               Expanded(
                 child: ListView(
                   padding: const EdgeInsets.symmetric(horizontal: 10),
@@ -192,6 +211,7 @@ class _AppShellState extends State<AppShell> {
                         section: s,
                         selected: s == _section,
                         extended: extended,
+                        badge: _badge(s),
                         onTap: () => setState(() => _section = s),
                       ),
                     ],
@@ -268,6 +288,11 @@ class _AppShellState extends State<AppShell> {
           ),
         ]),
         actions: [
+          IconButton(
+            tooltip: 'Đổi nhóm gia đình',
+            onPressed: auth.exitGroup,
+            icon: const Icon(Icons.swap_horiz_rounded),
+          ),
           _bell(),
           Padding(
             padding: const EdgeInsets.only(right: 12),
@@ -280,7 +305,10 @@ class _AppShellState extends State<AppShell> {
         ],
       ),
       body: _showMore
-          ? _MoreMenu(sections: _sections(auth), onOpen: _push)
+          ? _MoreMenu(
+              sections: _sections(auth),
+              onOpen: _push,
+              invitations: _badge(AppSection.invitations))
           : KeyedSubtree(key: ValueKey(current), child: current.build()),
       bottomNavigationBar: NavigationBar(
         selectedIndex: index,
@@ -294,9 +322,10 @@ class _AppShellState extends State<AppShell> {
                 icon: Icon(s.icon),
                 selectedIcon: Icon(s.selectedIcon),
                 label: s.label),
-          const NavigationDestination(
-              icon: Icon(Icons.grid_view_outlined),
-              selectedIcon: Icon(Icons.grid_view_rounded),
+          NavigationDestination(
+              icon: CountBadge(_badge(AppSection.invitations),
+                  child: const Icon(Icons.grid_view_outlined)),
+              selectedIcon: const Icon(Icons.grid_view_rounded),
               label: 'Thêm'),
         ],
       ),
@@ -310,12 +339,14 @@ class _RailItem extends StatelessWidget {
     required this.selected,
     required this.extended,
     required this.onTap,
+    this.badge = 0,
   });
 
   final AppSection section;
   final bool selected;
   final bool extended;
   final VoidCallback onTap;
+  final int badge;
 
   @override
   Widget build(BuildContext context) {
@@ -333,15 +364,20 @@ class _RailItem extends StatelessWidget {
             mainAxisAlignment:
                 extended ? MainAxisAlignment.start : MainAxisAlignment.center,
             children: [
-              Icon(selected ? section.selectedIcon : section.icon,
-                  color: color),
+              CountBadge(badge,
+                  child: Icon(selected ? section.selectedIcon : section.icon,
+                      color: color)),
               if (extended) ...[
                 const SizedBox(width: 12),
-                Text(section.label,
-                    style: TextStyle(
-                        color: color,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500)),
+                Expanded(
+                  child: Text(section.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                          color: color,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w500)),
+                ),
               ],
             ],
           ),
@@ -356,10 +392,12 @@ class _RailItem extends StatelessWidget {
 }
 
 class _MoreMenu extends StatelessWidget {
-  const _MoreMenu({required this.sections, required this.onOpen});
+  const _MoreMenu(
+      {required this.sections, required this.onOpen, required this.invitations});
 
   final List<AppSection> sections;
   final ValueChanged<AppSection> onOpen;
+  final int invitations;
 
   static const _hints = {
     AppSection.recipes: 'Sổ công thức của nhà, món yêu thích',
@@ -367,6 +405,7 @@ class _MoreMenu extends StatelessWidget {
     AppSection.foods: 'Danh mục thực phẩm theo loại',
     AppSection.stats: 'Đã mua, dùng, bỏ đi những gì',
     AppSection.group: 'Thành viên, mời người nhà',
+    AppSection.invitations: 'Lời mời vào nhóm gia đình khác',
     AppSection.account: 'Hồ sơ, mật khẩu, đăng xuất',
     AppSection.admin: 'Người dùng, danh mục, đơn vị, nhật ký',
   };
@@ -391,7 +430,9 @@ class _MoreMenu extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(s.icon, color: AppColors.green, size: 28),
+                      CountBadge(s == AppSection.invitations ? invitations : 0,
+                          child:
+                              Icon(s.icon, color: AppColors.green, size: 28)),
                       const Spacer(),
                       Text(s.label,
                           style: const TextStyle(fontWeight: FontWeight.w700)),

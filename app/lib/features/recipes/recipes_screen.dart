@@ -5,7 +5,9 @@ import '../../app/theme/app_theme.dart';
 import '../../shared/widgets/app_components.dart';
 import '../fridge/fridge_screen.dart' show FoodNameField;
 import '../grocery/data/grocery_models.dart';
+import '../grocery/data/ingredient_check.dart';
 import '../grocery/state/grocery_provider.dart';
+import '../more/ensure_food.dart';
 import '../meals/meals_screen.dart' show showMealForm;
 
 enum _RecipeFilter { all, cookable, favorite }
@@ -238,7 +240,8 @@ class RecipeDetailScreen extends StatelessWidget {
         body: const Center(child: Text('Công thức không còn tồn tại.')),
       );
     }
-    final missing = grocery.missingFor(recipe).map((i) => i.name).toSet();
+    final needs = grocery.needsFor(recipe);
+    final missing = needs.where((n) => n.isMissing).length;
     final wide = isWide(context);
     final steps = recipe.steps;
 
@@ -251,53 +254,19 @@ class RecipeDetailScreen extends StatelessWidget {
                 style: Theme.of(context).textTheme.titleMedium),
             const Spacer(),
             Text(
-                missing.isEmpty
+                missing == 0
                     ? 'Đủ hết'
-                    : 'Thiếu ${missing.length}/${recipe.ingredients.length}',
+                    : 'Thiếu $missing/${recipe.ingredients.length}',
                 style: TextStyle(
-                    color: missing.isEmpty ? AppColors.green : AppColors.orange,
+                    color: missing == 0 ? AppColors.green : AppColors.orange,
                     fontWeight: FontWeight.w700)),
           ]),
           const SizedBox(height: 8),
-          for (final item in recipe.ingredients)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 5),
-              child: Row(children: [
-                Icon(
-                  missing.contains(item.name)
-                      ? Icons.radio_button_unchecked
-                      : Icons.check_circle_rounded,
-                  size: 18,
-                  color: missing.contains(item.name)
-                      ? AppColors.orange
-                      : AppColors.green,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                    child: Text(item.name +
-                        (item.optional ? ' (tùy chọn)' : ''))),
-                Text(item.amountLabel,
-                    style: const TextStyle(color: AppColors.muted)),
-              ]),
-            ),
+          for (final need in needs) IngredientNeedRow(need: need),
           if (recipe.ingredients.isEmpty)
             const Text('Chưa có nguyên liệu.',
                 style: TextStyle(color: AppColors.muted)),
-          if (missing.isNotEmpty) ...[
-            const SizedBox(height: 10),
-            OutlinedButton.icon(
-              onPressed: () async {
-                try {
-                  final message = await grocery.addMissingToShopping(recipe);
-                  if (context.mounted) showToast(context, message);
-                } catch (error) {
-                  if (context.mounted) showToast(context, errorText(error));
-                }
-              },
-              icon: const Icon(Icons.add_shopping_cart_rounded),
-              label: const Text('Mua nguyên liệu còn thiếu'),
-            ),
-          ],
+          BuyMissingButton(needs: needs),
         ],
       ),
     );
@@ -414,6 +383,91 @@ class RecipeDetailScreen extends StatelessWidget {
             method,
           ],
         ],
+      ),
+    );
+  }
+}
+
+/// Một dòng nguyên liệu: đủ / thiếu bao nhiêu / đã có trong danh sách đi chợ.
+class IngredientNeedRow extends StatelessWidget {
+  const IngredientNeedRow({required this.need, super.key});
+
+  final IngredientNeed need;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = need;
+    String amount(double v) => '${formatQuantity(v)} ${n.unit}'.trim();
+    final color = n.enough
+        ? AppColors.green
+        : n.needsBuying
+            ? AppColors.orange
+            : n.optional
+                ? AppColors.muted
+                : AppColors.blue;
+    final note = n.enough || n.optional
+        ? null
+        : n.needsBuying
+            ? 'Có ${amount(n.have)}, cần mua ${amount(n.toBuy)}'
+            : 'Phần thiếu đã có trong danh sách đi chợ';
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(children: [
+        Icon(
+            n.enough
+                ? Icons.check_circle_rounded
+                : n.needsBuying || n.optional
+                    ? Icons.radio_button_unchecked
+                    : Icons.shopping_basket_outlined,
+            size: 18,
+            color: color),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(n.name + (n.optional ? ' (tùy chọn)' : '')),
+              if (note != null)
+                Text(note, style: TextStyle(color: color, fontSize: 12)),
+            ],
+          ),
+        ),
+        Text(amount(n.need), style: const TextStyle(color: AppColors.muted)),
+      ]),
+    );
+  }
+}
+
+/// Nút đưa phần còn thiếu vào danh sách đi chợ; tự ẩn khi không còn gì phải mua.
+class BuyMissingButton extends StatelessWidget {
+  const BuyMissingButton({
+    required this.needs,
+    this.label = 'Mua nguyên liệu còn thiếu',
+    super.key,
+  });
+
+  final List<IngredientNeed> needs;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final grocery = context.watch<GroceryProvider>();
+    if (!needs.any((n) => n.needsBuying)) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 10),
+      child: OutlinedButton.icon(
+        onPressed: grocery.addingMissing
+            ? null
+            : () async {
+                try {
+                  final message = await grocery.addNeedsToShopping(needs);
+                  if (context.mounted) showToast(context, message);
+                } catch (error) {
+                  if (context.mounted) showToast(context, errorText(error));
+                }
+              },
+        icon: const Icon(Icons.add_shopping_cart_rounded),
+        label: Text(label),
       ),
     );
   }
@@ -547,7 +601,19 @@ Future<void> showRecipeForm(BuildContext context, {Recipe? recipe}) async {
                     showToast(ctx, 'Nhập tên món');
                     return;
                   }
-                  setState(() => busy = true);
+                  // Nguyên liệu chưa có trong danh mục: hỏi tạo mới hoặc chọn món gần giống.
+                  for (final row in rows) {
+                    if (row.name.trim().isEmpty) continue;
+                    final food =
+                        await ensureFood(ctx, row.name, unit: row.unit);
+                    if (food == null || !ctx.mounted) return;
+                    row.name = food.name;
+                    if (!food.accepts(row.unit)) row.unit = food.unit;
+                  }
+                  setState(() {
+                    busy = true;
+                    seed++;
+                  });
                   try {
                     await grocery.saveRecipe(
                       recipeId: recipe?.id,
@@ -631,9 +697,18 @@ class SuggestionsScreen extends StatelessWidget {
 }
 
 class SuggestionCard extends StatelessWidget {
-  const SuggestionCard({required this.suggestion, super.key});
+  const SuggestionCard({
+    required this.suggestion,
+    this.actionLabel = 'Nấu hôm nay',
+    this.onPick,
+    super.key,
+  });
 
   final RecipeSuggestion suggestion;
+  final String actionLabel;
+
+  /// Mặc định: mở form xếp món vào thực đơn hôm nay.
+  final VoidCallback? onPick;
 
   @override
   Widget build(BuildContext context) {
@@ -680,9 +755,10 @@ class SuggestionCard extends StatelessWidget {
             ),
             const Spacer(),
             FilledButton.tonal(
-              onPressed: () => showMealForm(context,
-                  date: DateTime.now(), recipe: s.recipe),
-              child: const Text('Nấu hôm nay'),
+              onPressed: onPick ??
+                  () => showMealForm(context,
+                      date: DateTime.now(), recipe: s.recipe),
+              child: Text(actionLabel),
             ),
           ]),
         ],

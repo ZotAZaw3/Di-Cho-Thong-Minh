@@ -59,6 +59,8 @@ export const updateTask = needOne(
   ['newFoodName', 'newQuantity', 'newUnit', 'newAssignToUsername', 'newNote', 'isDone'],
 );
 
+export const taskPick = withAliases({ taskId: ['id'], picked: ['isPicked'] }, { taskId: id, picked: bool.default(true) });
+
 export const taskDone = withAliases(
   { taskId: ['id'], done: ['isDone', 'completed'], storageLocation: ['location'] },
   {

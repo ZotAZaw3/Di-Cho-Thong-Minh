@@ -69,6 +69,9 @@ export async function updatePlan(user, group, input) {
     const item = await meals.findItem(group.id, planId, db);
     if (!item) throw notFound();
     const target = await resolveTarget(group, { foodName: newFoodName, recipeId: newRecipeId }, db);
+    // Bỏ liên kết mà không gửi tên mới: giữ tên đang hiển thị (bảng bắt buộc mục nào cũng có món).
+    const clearLinks = newRecipeId === null;
+    const title = newMealName ?? (clearLinks ? (item.title ?? item.recipe_title ?? item.food_name) : undefined);
     let newPlanId;
     if (newDate || newMealType) {
       const plan = await meals.upsertPlan(
@@ -77,7 +80,7 @@ export async function updatePlan(user, group, input) {
       );
       newPlanId = plan.id;
     }
-    await meals.updateItem(item.id, { planId: newPlanId, ...target, title: newMealName, servings: newServings, note: newNote }, db);
+    await meals.updateItem(item.id, { planId: newPlanId, ...target, clearLinks, title, servings: newServings, note: newNote }, db);
     return presentMeal(await meals.findItem(group.id, item.id, db));
   });
 }
@@ -122,10 +125,11 @@ export async function cookPlan(user, group, { planId, force = false, quantity, u
       needs.push({ foodId: food.id, foodName: food.name, unitName, unitId, factor, quantity, optional: false });
     }
 
+    const day = await fridge.today(group.timeZone, db);
     const plan = [];
     const missing = [];
     for (const n of needs) {
-      const stock = await fridge.lockStock(group.id, n.foodId, db);
+      const stock = await fridge.lockStock(group.id, n.foodId, day, db);
       const have = stock.reduce((sum, s) => sum + s.quantity_base, 0);
       const need = n.quantity * n.factor;
       if (have < need && !n.optional) {

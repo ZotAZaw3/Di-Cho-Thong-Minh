@@ -6,6 +6,7 @@ import '../../shared/widgets/app_components.dart';
 import '../fridge/fridge_screen.dart' show FoodNameField;
 import '../grocery/data/grocery_models.dart';
 import '../grocery/state/grocery_provider.dart';
+import '../more/ensure_food.dart';
 import '../group/state/group_provider.dart';
 
 class ShoppingScreen extends StatefulWidget {
@@ -38,7 +39,7 @@ class _ShoppingScreenState extends State<ShoppingScreen> {
 
     final header = PageHeader(
       title: 'Đi chợ',
-      subtitle: 'Tick "đã mua" là món tự vào tủ lạnh',
+      subtitle: 'Tick món đã lấy, xong bấm "Hoàn tất đi chợ" để thêm vào tủ lạnh',
       action: PrimaryAction(
         label: wide ? 'Danh sách mới' : 'Tạo',
         onPressed: () => _createList(context),
@@ -258,7 +259,8 @@ class _ListCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final total = list.tasks.length;
-    final progress = total == 0 ? 0.0 : list.doneCount / total;
+    final got = list.doneCount + list.pickedCount;
+    final progress = total == 0 ? 0.0 : got / total;
     return Material(
       color: selected ? AppColors.greenLight : Colors.white,
       borderRadius: BorderRadius.circular(16),
@@ -305,7 +307,7 @@ class _ListCard extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                Text('${list.doneCount}/$total',
+                Text('$got/$total',
                     style: const TextStyle(
                         fontSize: 12, fontWeight: FontWeight.w700)),
               ]),
@@ -331,6 +333,7 @@ class _ListDetailState extends State<_ListDetail> {
   final _quantity = TextEditingController(text: '1');
   String _unit = '';
   int _fieldKey = 0;
+  bool _finishing = false;
 
   @override
   void dispose() {
@@ -454,9 +457,20 @@ class _ListDetailState extends State<_ListDetail> {
                   style: TextStyle(color: AppColors.muted)),
             ),
           for (final task in todo) _TaskRow(task: task),
+          if (list.pickedCount > 0) ...[
+            const SizedBox(height: 12),
+            FilledButton.icon(
+              style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.green,
+                  minimumSize: const Size.fromHeight(48)),
+              onPressed: _finishing ? null : () => _finish(grocery),
+              icon: const Icon(Icons.kitchen_outlined),
+              label: Text('Hoàn tất đi chợ (${list.pickedCount} món)'),
+            ),
+          ],
           if (done.isNotEmpty) ...[
             const Divider(height: 24),
-            Text('Đã mua (${done.length})',
+            Text('Đã vào tủ lạnh (${done.length})',
                 style: const TextStyle(
                     color: AppColors.muted, fontWeight: FontWeight.w700)),
             for (final task in done) _TaskRow(task: task),
@@ -466,19 +480,49 @@ class _ListDetailState extends State<_ListDetail> {
     );
   }
 
+  Future<void> _finish(GroceryProvider grocery) async {
+    final picked = widget.list.tasks.where((t) => t.picked).toList();
+    final left = widget.list.tasks.where((t) => t.isTodo).length;
+    final ok = await confirmAction(context,
+        title: 'Hoàn tất đi chợ?',
+        message: 'Thêm vào tủ lạnh:\n'
+            '${picked.map((t) => '• ${t.name}: ${t.amountLabel}').join('\n')}'
+            '${left > 0 ? '\n\n$left món chưa lấy vẫn ở lại danh sách.' : ''}',
+        confirmLabel: 'Thêm vào tủ',
+        destructive: false);
+    if (!ok || !mounted) return;
+    setState(() => _finishing = true);
+    try {
+      final added = await grocery.finishShopping(widget.list.id);
+      if (mounted) showToast(context, 'Đã thêm $added món vào tủ lạnh');
+    } catch (error) {
+      if (mounted) showToast(context, errorText(error));
+    } finally {
+      if (mounted) setState(() => _finishing = false);
+    }
+  }
+
   Future<void> _add(GroceryProvider grocery) async {
     final name = _name.trim();
     if (name.isEmpty) {
       showToast(context, 'Nhập tên món cần mua');
       return;
     }
+    final quantity = parseQuantity(_quantity.text);
+    if (quantity == null || quantity <= 0) {
+      showToast(context, 'Số lượng phải là số lớn hơn 0');
+      return;
+    }
+    final food = await ensureFood(context, name, unit: _unit);
+    if (food == null || !mounted) return;
     try {
       await grocery.addShoppingTask(
         listId: widget.list.id,
-        foodName: name,
-        quantity: _quantity.text.trim(),
-        unit: _unit,
+        foodName: food.name,
+        quantity: quantity,
+        unit: food.accepts(_unit) ? _unit : food.unit,
       );
+      if (!mounted) return;
       setState(() {
         _name = '';
         _unit = '';
@@ -507,7 +551,7 @@ class _TaskRow extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 2),
         child: Row(children: [
           Checkbox(
-            value: task.completed,
+            value: !task.isTodo,
             activeColor: AppColors.green,
             shape:
                 RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
@@ -525,6 +569,13 @@ class _TaskRow extends StatelessWidget {
           ),
           Text(task.amountLabel,
               style: const TextStyle(color: AppColors.muted)),
+          if (!task.completed)
+            IconButton(
+              tooltip: 'Sửa món',
+              visualDensity: VisualDensity.compact,
+              onPressed: () => _edit(context, grocery),
+              icon: const Icon(Icons.edit_outlined, size: 18),
+            ),
           IconButton(
             tooltip: 'Bỏ khỏi danh sách',
             visualDensity: VisualDensity.compact,
@@ -543,18 +594,99 @@ class _TaskRow extends StatelessWidget {
   }
 
   Future<void> _toggle(BuildContext context, GroceryProvider grocery) async {
-    final done = !task.completed;
     try {
-      await grocery.setShoppingTaskDone(taskId: task.id, done: done);
-      if (context.mounted) {
-        showToast(
-            context,
-            done
-                ? 'Đã mua ${task.name}, đã thêm vào tủ lạnh'
-                : 'Đã bỏ đánh dấu ${task.name}');
+      if (!task.completed) {
+        await grocery.setShoppingTaskPicked(
+            taskId: task.id, picked: !task.picked);
+        return;
       }
+      final ok = await confirmAction(context,
+          title: 'Trả ${task.name} về chưa mua?',
+          message: '${task.amountLabel} sẽ bị trừ khỏi tủ lạnh.',
+          confirmLabel: 'Trả về',
+          destructive: false);
+      if (ok) await grocery.undoPurchase(task.id);
     } catch (error) {
       if (context.mounted) showToast(context, errorText(error));
     }
+  }
+
+  Future<void> _edit(BuildContext context, GroceryProvider grocery) async {
+    var name = task.name;
+    var unit = task.unit;
+    var busy = false;
+    final quantity = TextEditingController(text: task.quantity);
+    await showAdaptiveForm<void>(
+      context: context,
+      title: 'Sửa ${task.name}',
+      builder: (ctx, setState) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          FoodNameField(
+            initial: name,
+            foods: grocery.foods,
+            onChanged: (v) => setState(() {
+              name = v;
+              unit = grocery.foodByName(v)?.unit ?? unit;
+            }),
+          ),
+          const SizedBox(height: 12),
+          Row(children: [
+            Expanded(
+              child: TextField(
+                controller: quantity,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Số lượng'),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: DropdownButtonFormField<String>(
+                key: ValueKey(unit),
+                initialValue: grocery.foodUnits.contains(unit) ? unit : null,
+                decoration: const InputDecoration(labelText: 'Đơn vị'),
+                items: [
+                  for (final u in grocery.foodUnits)
+                    DropdownMenuItem(value: u, child: Text(u)),
+                ],
+                onChanged: (v) => setState(() => unit = v ?? ''),
+              ),
+            ),
+          ]),
+          const SizedBox(height: 18),
+          FilledButton(
+            onPressed: busy
+                ? null
+                : () async {
+                    final amount = parseQuantity(quantity.text);
+                    if (name.trim().isEmpty || amount == null || amount <= 0) {
+                      showToast(ctx, 'Nhập tên món và số lượng lớn hơn 0');
+                      return;
+                    }
+                    final food = await ensureFood(ctx, name, unit: unit);
+                    if (food == null || !ctx.mounted) return;
+                    setState(() => busy = true);
+                    try {
+                      await grocery.updateShoppingTask(
+                        taskId: task.id,
+                        foodName: food.name,
+                        quantity: amount,
+                        unit: food.accepts(unit) ? unit : food.unit,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                    } catch (error) {
+                      if (ctx.mounted) {
+                        setState(() => busy = false);
+                        showToast(ctx, errorText(error));
+                      }
+                    }
+                  },
+            child: const Text('Lưu'),
+          ),
+        ],
+      ),
+    );
+    quantity.dispose();
   }
 }

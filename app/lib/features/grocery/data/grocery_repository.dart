@@ -85,6 +85,7 @@ class GroceryRepository {
     });
   }
 
+  // Hạn dùng / ghi chú để trống = xóa giá trị cũ.
   // Backend: PUT fridge/ { itemId, newQuantity, newExpiryDate, newStorageLocation, newNote }.
   Future<void> updateFridgeItem({
     required String fridgeId,
@@ -96,14 +97,16 @@ class GroceryRepository {
     await _api.putData('fridge/', data: {
       'itemId': _parseId(fridgeId),
       'newQuantity': quantity,
-      if (expiryDate.isNotEmpty) 'newExpiryDate': expiryDate,
+      'newExpiryDate': expiryDate.isEmpty ? null : expiryDate,
       'newStorageLocation': storageLocation,
-      if (note.isNotEmpty) 'newNote': note,
+      'newNote': note.isEmpty ? null : note,
     });
   }
 
-  Future<void> deleteFridgeItem(String fridgeId) async {
-    await _api.deleteData('fridge/', data: {'itemId': _parseId(fridgeId)});
+  // used: đã dùng hết (tính vào tiêu thụ), ngược lại là bỏ đi.
+  Future<void> deleteFridgeItem(String fridgeId, {required bool used}) async {
+    await _api.deleteData('fridge/',
+        data: {'itemId': _parseId(fridgeId), 'used': used});
   }
 
   // ---------- Đi chợ (shopping/) ----------
@@ -157,6 +160,39 @@ class GroceryRepository {
     });
   }
 
+  // Backend: PUT shopping/task/pick/ { taskId, picked } — chưa vào tủ lạnh.
+  Future<void> setShoppingTaskPicked({
+    required String taskId,
+    required bool picked,
+  }) async {
+    await _api.putData('shopping/task/pick/', data: {
+      'taskId': _parseId(taskId),
+      'picked': picked,
+    });
+  }
+
+  // Backend: POST shopping/finish/ { listId } — món đã lấy vào tủ lạnh, trả số món đã thêm.
+  Future<int> finishShopping(String listId) async {
+    final data = jsonMap(await _api
+        .postData('shopping/finish/', data: {'listId': _parseId(listId)}));
+    return int.tryParse('${data['added']}') ?? 0;
+  }
+
+  // Backend: PUT shopping/task/ { taskId, newFoodName, newQuantity, newUnit }.
+  Future<void> updateShoppingTask({
+    required String taskId,
+    String? foodName,
+    required double quantity,
+    String unit = '',
+  }) async {
+    await _api.putData('shopping/task/', data: {
+      'taskId': _parseId(taskId),
+      if (foodName != null) 'newFoodName': foodName,
+      'newQuantity': quantity,
+      if (unit.isNotEmpty) 'newUnit': unit,
+    });
+  }
+
   Future<void> deleteShoppingTask(String taskId) async {
     await _api.deleteData('shopping/task/', data: {'taskId': _parseId(taskId)});
   }
@@ -184,27 +220,35 @@ class GroceryRepository {
     required String date,
     required String mealType,
     String recipeId = '',
+    String servings = '',
   }) async {
     await _api.postData('meal/', data: {
       'date': date,
       'mealType': mealCodeOf(mealType),
       if (recipeId.isNotEmpty) 'recipeId': _parseId(recipeId),
+      if (recipeId.isNotEmpty && servings.isNotEmpty) 'servings': servings,
       if (recipeId.isEmpty) 'mealName': title,
     });
   }
 
-  // Backend: PUT meal/ { planId, newMealName, newDate, newMealType }.
+  // Backend: PUT meal/ { planId, newMealName, newDate, newMealType, newRecipeId }.
+  // recipeId: null = giữ nguyên, '' = bỏ liên kết công thức cũ.
   Future<void> updateMealPlan({
     required String mealId,
     required String title,
     required String date,
     required String mealType,
+    String? recipeId,
+    String servings = '',
   }) async {
     await _api.putData('meal/', data: {
       'planId': _parseId(mealId),
       'newMealName': title,
       'newDate': date,
       'newMealType': mealCodeOf(mealType),
+      if (recipeId != null)
+        'newRecipeId': recipeId.isEmpty ? null : _parseId(recipeId),
+      if (servings.isNotEmpty) 'newServings': servings,
     });
   }
 

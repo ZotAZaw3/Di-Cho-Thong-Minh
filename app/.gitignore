@@ -50,3 +50,8 @@ app.*.map.json
 # Flutter SDK tải về khi build trên Vercel
 .flutter/
 .vercel/
+
+# Android: dự án chưa dùng nền tảng Android, thư mục này do Flutter tự sinh
+/android/
+# Cấu hình riêng từng máy (đường dẫn SDK)
+local.properties

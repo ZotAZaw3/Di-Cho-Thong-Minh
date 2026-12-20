@@ -7,7 +7,7 @@ import { ApiError } from '../utils/response.js';
 
 // Nhóm 7 · Tủ lạnh. Số lượng lưu theo đơn vị gốc của thực phẩm (quantity_base).
 // Mọi thay đổi số lượng đều ghi inventory_logs (phục vụ thống kê). "Xóa" đưa số lượng về 0
-// và ghi 'discard' thay vì xóa dòng, vì lịch sử còn trỏ tới món đó.
+// và ghi 'discard' (hoặc 'consume' nếu đã dùng hết) thay vì xóa dòng, vì lịch sử còn trỏ tới món đó.
 
 function addDays(day, n) {
   const d = new Date(`${day}T00:00:00Z`);
@@ -72,16 +72,17 @@ export async function updateItem(user, group, input) {
     const foodId = next?.id;
     const unitFood = next ?? { id: item.food_id, name: item.food_name, unit_name: item.unit_name, base_unit_id: item.base_unit_id };
     const qty = input.newQuantity !== undefined ? (await toBaseUnit(unitFood, input.newQuantity, input.newUnit, db)).quantityBase : undefined;
+    const clears = { clearExpiry: input.newExpiryDate === null, clearNote: input.newNote === null };
     const expiresOn = input.newExpiryDate ?? (input.newUseWithin !== undefined ? addDays(await fridge.today(group.timeZone, db), input.newUseWithin) : undefined);
 
     if (foodId) {
       // Đổi thực phẩm: bỏ khỏi kho món cũ, thêm vào món mới để lịch sử khớp.
       const keep = qty ?? item.quantity_base;
       await fridge.insertLog({ groupId: group.id, fridgeItemId: item.id, foodId: item.food_id, actorId: user.id, eventType: 'adjust_out', quantityBase: item.quantity_base, reason: 'Đổi thực phẩm', idempotencyKey: `upd:${randomUUID()}` }, db);
-      await fridge.updateItem(item.id, { foodId, quantityBase: keep, expiresOn, location: input.newStorageLocation, note: input.newNote }, db);
+      await fridge.updateItem(item.id, { ...clears, foodId, quantityBase: keep, expiresOn, location: input.newStorageLocation, note: input.newNote }, db);
       await fridge.insertLog({ groupId: group.id, fridgeItemId: item.id, foodId, actorId: user.id, eventType: 'adjust_in', quantityBase: keep, reason: 'Đổi thực phẩm', idempotencyKey: `upd:${randomUUID()}` }, db);
     } else {
-      await fridge.updateItem(item.id, { quantityBase: qty, expiresOn, location: input.newStorageLocation, note: input.newNote }, db);
+      await fridge.updateItem(item.id, { ...clears, quantityBase: qty, expiresOn, location: input.newStorageLocation, note: input.newNote }, db);
       if (qty !== undefined && qty !== item.quantity_base) {
         const diff = qty - item.quantity_base;
         await fridge.insertLog(
@@ -101,7 +102,8 @@ export async function updateItem(user, group, input) {
   });
 }
 
-export async function deleteItems(user, group, { itemId, foodName }) {
+/** used=true: đã dùng hết (tính vào tiêu thụ); mặc định: bỏ đi. */
+export async function deleteItems(user, group, { itemId, foodName, used = false }) {
   return withTransaction(async (db) => {
     let items;
     if (itemId) {
@@ -114,7 +116,7 @@ export async function deleteItems(user, group, { itemId, foodName }) {
     if (items.length === 0) throw new ApiError('NOT_FOUND', { message: 'Không tìm thấy món trong tủ lạnh' });
     for (const item of items) {
       await fridge.insertLog(
-        { groupId: group.id, fridgeItemId: item.id, foodId: item.food_id, actorId: user.id, eventType: 'discard', quantityBase: item.quantity_base, idempotencyKey: `del:${item.id}:${randomUUID()}` },
+        { groupId: group.id, fridgeItemId: item.id, foodId: item.food_id, actorId: user.id, eventType: used ? 'consume' : 'discard', quantityBase: item.quantity_base, idempotencyKey: `del:${item.id}:${randomUUID()}` },
         db,
       );
       await fridge.updateItem(item.id, { quantityBase: 0 }, db);

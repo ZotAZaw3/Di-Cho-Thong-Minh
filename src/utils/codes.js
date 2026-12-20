@@ -5,7 +5,7 @@
 // riêng cho từng trường hợp (00281 Create tasks = "không phải trưởng nhóm"...). Vì vậy có hai bảng:
 //
 //   CODES      mã chung theo tên (OK, NOT_FOUND...): dùng khi API không có mã riêng cho trường hợp đó,
-//              gồm các API ngoài tài liệu (#50–66) và lỗi chung (thiếu token, quá nhiều yêu cầu...).
+//              gồm các API ngoài tài liệu (#50–72) và lỗi chung (thiếu token, quá nhiều yêu cầu...).
 //   API_CODES  mã riêng của từng API theo tài liệu, tra theo route.
 //
 // Service vẫn chỉ ném tên (throw new ApiError('NOT_FOUND', { reason: 'food' })); send() chọn mã theo route:
@@ -35,10 +35,11 @@ export const CODES = Object.freeze({
   INVALID_CODE: { code: '00054', status: 400, message: 'Mã xác minh không đúng hoặc đã hết hạn' },
   WRONG_PASSWORD: { code: '00072', status: 400, message: 'Mật khẩu cũ không đúng' },
   USERNAME_EXISTS: { code: '00084', status: 409, message: 'Tên đăng nhập đã tồn tại' },
-  ALREADY_IN_GROUP: { code: '00093', status: 409, message: 'Người dùng đã ở trong một nhóm' },
+  ALREADY_IN_GROUP: { code: '00093', status: 409, message: 'Người dùng đã ở trong nhóm' },
   NO_GROUP: { code: '00096', status: 403, message: 'Bạn chưa thuộc nhóm gia đình nào' },
 
   // Mã riêng của nhóm (tài liệu không có)
+  GROUP_NOT_SELECTED: { code: '00911', status: 400, message: 'Bạn đang ở nhiều nhóm gia đình, hãy chọn một nhóm (header X-Group-Id)' },
   BAD_REQUEST: { code: '00900', status: 400, message: 'Dữ liệu gửi lên không hợp lệ' },
   ACCOUNT_BLOCKED: { code: '00903', status: 403, message: 'Tài khoản đã bị khóa' },
   NOT_FOUND: { code: '00904', status: 404, message: 'Không tìm thấy dữ liệu' },
@@ -111,10 +112,10 @@ export const API_CODES = Object.freeze({
     USERNAME_EXISTS: '00084',
   },
   // #9 Create group
-  'POST /user/group': { OK: ['00095', 'Tạo nhóm thành công'], ALREADY_IN_GROUP: '00093' },
-  // #10 Add member
+  'POST /user/group': { OK: ['00095', 'Tạo nhóm thành công'] },
+  // #10 Add member (gửi lời mời, người được mời đồng ý mới vào nhóm)
   'POST /user/group/add': {
-    OK: ['00102', 'Thêm thành viên thành công'],
+    OK: ['00102', 'Đã gửi lời mời vào nhóm'],
     ALREADY_IN_GROUP: '00099',
     NOT_FOUND: '00099',
     'BAD_REQUEST:missing': '00100',
