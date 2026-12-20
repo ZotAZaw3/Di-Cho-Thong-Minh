@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Thông báo đẩy: chỉ bật khi có google-services.json (tải từ Firebase console).
+// Thiếu file thì app vẫn build được, chỉ không nhận thông báo đẩy.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "com.example.smart_grocery"
     compileSdk = flutter.compileSdkVersion

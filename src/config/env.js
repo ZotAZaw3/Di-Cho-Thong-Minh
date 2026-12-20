@@ -44,6 +44,8 @@ const schema = z
     // Gửi thông báo: fcm (firebase-admin) hoặc log (chỉ in ra console).
     PUSH_DRIVER: z.enum(['fcm', 'log']).default('log'),
     FIREBASE_SERVICE_ACCOUNT_PATH: z.string().optional(),
+    // Nơi không đặt được file (Render, Railway): dán nội dung file JSON, hoặc bản base64 của nó.
+    FIREBASE_SERVICE_ACCOUNT_JSON: z.string().optional(),
 
     // Job nhắc hết hạn + worker gửi thông báo.
     ENABLE_JOBS: bool.default('true'),
@@ -65,8 +67,12 @@ const schema = z
         if (!v[key]) ctx.addIssue({ code: 'custom', path: [key], message: 'Bắt buộc khi dùng driver supabase' });
       }
     }
-    if (v.PUSH_DRIVER === 'fcm' && !v.FIREBASE_SERVICE_ACCOUNT_PATH) {
-      ctx.addIssue({ code: 'custom', path: ['FIREBASE_SERVICE_ACCOUNT_PATH'], message: 'Bắt buộc khi PUSH_DRIVER=fcm' });
+    if (v.PUSH_DRIVER === 'fcm' && !v.FIREBASE_SERVICE_ACCOUNT_PATH && !v.FIREBASE_SERVICE_ACCOUNT_JSON) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['FIREBASE_SERVICE_ACCOUNT_PATH'],
+        message: 'Khi PUSH_DRIVER=fcm cần FIREBASE_SERVICE_ACCOUNT_PATH hoặc FIREBASE_SERVICE_ACCOUNT_JSON',
+      });
     }
   });
 
