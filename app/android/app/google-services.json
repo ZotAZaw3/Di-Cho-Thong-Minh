@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "681934903474",
+    "project_id": "di-cho-thong-minh",
+    "storage_bucket": "di-cho-thong-minh.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:681934903474:android:0e996d61bbca630c2251ab",
+        "android_client_info": {
+          "package_name": "com.example.smart_grocery"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDQqmA0A4Db0TO1WUls-px2xfXHBCfnDKE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
