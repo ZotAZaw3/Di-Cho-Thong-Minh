@@ -12,5 +12,6 @@ RUN mkdir -p uploads && chown node:node uploads
 
 USER node
 EXPOSE 3000
-# Áp migration trước khi chạy: docker compose run --rm api npm run db:migrate
-CMD ["node", "src/server.js"]
+# Tự áp migration mới (db/migrations) trước khi chạy server, để deploy trên Render không phải
+# chạy tay `npm run db:migrate`. Migration lỗi thì container dừng, Render giữ bản đang chạy.
+CMD ["sh", "-c", "node scripts/migrate.js && exec node src/server.js"]

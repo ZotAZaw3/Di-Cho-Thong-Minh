@@ -10,6 +10,8 @@ và trả về:
 ```
 
 - **Auth**: `Bearer` = gửi header `Authorization: Bearer <accessToken>`. `Nhóm` = phải đang ở một nhóm gia đình.
+  Một người có thể ở nhiều nhóm: gửi header `X-Group-Id: <id>` để chọn nhóm đang thao tác (`GET user/` trả `groups`).
+  Chỉ ở một nhóm thì không cần gửi; ở từ 2 nhóm mà thiếu header thì trả `00911`.
   `Trưởng nhóm`, `Admin` = thêm điều kiện quyền.
 - Body ghi theo tên trường của **tài liệu API môn học**. Cột "Bí danh" là tên khác server cũng nhận (app nhánh
   `fe-tien` đang dùng các tên này).
@@ -17,7 +19,7 @@ và trả về:
 - Thực phẩm được gọi theo tên (`foodName`, không phân biệt hoa thường) hoặc `foodId`.
 - Số lượng nhận số hoặc chuỗi (`"10"`, `"1,5"`). Ngày nhận `YYYY-MM-DD`, chuỗi ISO hoặc timestamp.
 - Mọi object trả về có `id`, kèm tên trường tài liệu dùng (`listId`, `taskId`, `planId`, `recipeId`, `itemId`).
-- Số thứ tự: 1–49 theo tài liệu API môn học, 50–55 là API mở rộng trong sheet, 56–66 *(đề bài)* là API thêm để
+- Số thứ tự: 1–49 theo tài liệu API môn học, 50–55 là API mở rộng trong sheet, 56–72 *(đề bài)* là API thêm để
   phủ các chức năng còn thiếu trong đề bài IT4788 (công thức yêu thích, dùng lại danh sách, nấu từ tủ lạnh,
   rời nhóm, hộp thư thông báo, admin quản lý thực phẩm chung và cấu hình).
 
@@ -33,7 +35,7 @@ Lỗi kiểm tra dữ liệu luôn có `data.errors: [{ field, message }]`.
 
 ### Mã chung
 
-Dùng cho mọi API khi tài liệu không có mã riêng cho trường hợp đó, và cho API ngoài tài liệu (#50–66, thành công
+Dùng cho mọi API khi tài liệu không có mã riêng cho trường hợp đó, và cho API ngoài tài liệu (#50–72, thành công
 là `00000`). Dải `009xx` là mã riêng của nhóm (tài liệu không có trường hợp tương ứng).
 
 | Mã | HTTP | Tên | Ý nghĩa |
@@ -53,7 +55,7 @@ là `00000`). Dải `009xx` là mã riêng của nhóm (tài liệu không có t
 | `00054` | 400 | INVALID_CODE | Mã xác minh không đúng hoặc đã hết hạn |
 | `00072` | 400 | WRONG_PASSWORD | Mật khẩu cũ không đúng |
 | `00084` | 409 | USERNAME_EXISTS | Tên đăng nhập đã tồn tại |
-| `00093` | 409 | ALREADY_IN_GROUP | Người dùng đã ở trong một nhóm |
+| `00093` | 409 | ALREADY_IN_GROUP | Người dùng đã ở trong nhóm |
 | `00096` | 403 | NO_GROUP | Bạn chưa thuộc nhóm gia đình nào |
 | `00900` | 400 | BAD_REQUEST | Dữ liệu gửi lên không hợp lệ |
 | `00903` | 403 | ACCOUNT_BLOCKED | Tài khoản đã bị khóa |
@@ -61,6 +63,7 @@ là `00000`). Dải `009xx` là mã riêng của nhóm (tài liệu không có t
 | `00905` | 404 | ROUTE_NOT_FOUND | Không tìm thấy API |
 | `00909` | 409 | CONFLICT | Dữ liệu đã tồn tại hoặc không ở trạng thái phù hợp |
 | `00910` | 409 | IN_USE | Dữ liệu đang được sử dụng, không thể xóa |
+| `00911` | 400 | GROUP_NOT_SELECTED | Đang ở nhiều nhóm mà chưa gửi header `X-Group-Id` |
 
 `00006`: thiếu token. `00011`: access token hết hạn, app gọi Refresh token rồi thử lại. `00012`: token sai
 (đã đăng xuất, đổi mật khẩu...). Thực phẩm sai tên thì `data.suggestions` gợi ý tên gần giống.
@@ -77,7 +80,7 @@ là `00000`). Dải `009xx` là mã riêng của nhóm (tài liệu không có t
 | 6 | `POST user/verify-email/` | 00058 | 00053 thiếu trường; 00054 `code` sai, mã sai; 00055 token sai |
 | 7 | `POST user/change-password/` | 00076 | 00069 thiếu trường, `oldPassword` sai, `newPassword` sai; 00072 mật khẩu cũ sai; 00073 trùng giá trị cũ |
 | 8 | `PUT user/` | 00086 | 00077 `name` sai; 00079 `language` sai; 00081 `username` sai; 00084 username đã có |
-| 9 | `POST user/group/` | 00095 | 00093 đã ở nhóm |
+| 9 | `POST user/group/` | 00095 |  |
 | 10 | `POST user/group/add/` | 00102 | 00099 đã ở nhóm, không tìm thấy; 00100 thiếu trường, `username` sai; 00101 không có quyền |
 | 11 | `DELETE user/group/` | 00106 | 00103 không tìm thấy; 00104 không có quyền; 00107 thiếu trường, `username` sai |
 | 12 | `GET user/group/` | 00098 | 00096 chưa vào nhóm |
@@ -136,20 +139,24 @@ là `00000`). Dải `009xx` là mã riêng của nhóm (tài liệu không có t
 | --- | --- | --- | --- | --- |
 | 7 | `POST user/change-password/` | Bearer | `oldPassword`, `newPassword` | `null`; mọi token cũ hết hiệu lực |
 | 8 | `PUT user/` | Bearer | form-data: `name?`, `username?`, `language?`, `image?` | `user` |
-| 13 | `GET user/` | Bearer | | `user` (kèm `group`) |
-| 14 | `DELETE user/` | Bearer | | `null`; trưởng nhóm rời đi thì thành viên cũ nhất lên thay |
+| 13 | `GET user/` | Bearer | | `user` kèm `groups` (mọi nhóm đang ở: `id`, `name`, `role`, `memberCount`) và `group` (nhóm duy nhất; `null` khi chưa có hoặc ở nhiều nhóm) |
+| 14 | `DELETE user/` | Bearer | | `null`; rời mọi nhóm, trưởng nhóm rời đi thì thành viên cũ nhất lên thay |
 | 50 | `PUT user/device/` *(mở rộng)* | Bearer | `token` (FCM), `platform?` (`android`/`ios`/`web`) | thiết bị |
 
 ## 3. Nhóm gia đình
 
 | # | API | Auth | Body | Trả về |
 | --- | --- | --- | --- | --- |
-| 9 | `POST user/group/` | Bearer | `name?` | `{ group, members }`; người tạo là trưởng nhóm |
-| 10 | `POST user/group/add/` | Trưởng nhóm | `username` (hoặc email) | `{ group, members }` |
+| 9 | `POST user/group/` | Bearer | `name?` | `{ group, members }`; người tạo là trưởng nhóm; tạo được nhiều nhóm |
+| 10 | `POST user/group/add/` | Trưởng nhóm | `username` (hoặc email) | Gửi lời mời, chưa vào nhóm ngay. `{ group, members, invitations }`; đã mời và đang chờ thì `00909` |
 | 11 | `DELETE user/group/` | Trưởng nhóm | `username` | `{ group, members }` |
-| 12 | `GET user/group/` | Nhóm | | `{ group, members }` |
+| 12 | `GET user/group/` | Nhóm | | `{ group, members }`; trưởng nhóm có thêm `invitations` (đã gửi, chưa trả lời) |
 | 61 | `POST user/group/leave/` *(đề bài)* | Nhóm | | `null`; trưởng nhóm rời thì thành viên vào sớm nhất lên thay, không còn ai thì nhóm được lưu trữ |
 | 62 | `PUT user/group/leader/` *(đề bài)* | Trưởng nhóm | `username` (hoặc email) của một thành viên | `{ group, members }`; người cũ thành thành viên |
+| 69 | `GET user/invitation/` *(đề bài)* | Bearer | | `{ total, invitations: [{ id, group, invitedBy, createdAt }] }`: lời mời đang chờ tôi trả lời |
+| 70 | `POST user/invitation/accept/` *(đề bài)* | Bearer | `invitationId` | `{ group, members }`; `00904` nếu lời mời đã trả lời hoặc bị thu hồi |
+| 71 | `POST user/invitation/decline/` *(đề bài)* | Bearer | `invitationId` | `null`; trưởng nhóm mời lại được |
+| 72 | `DELETE user/group/invitation/` *(đề bài)* | Trưởng nhóm | `invitationId` | `{ group, members, invitations }` |
 
 Thành viên rời nhóm hoặc bị xóa: mặt hàng chưa mua và danh sách đang giao cho người đó chuyển sang trưởng nhóm.
 
@@ -200,8 +207,8 @@ Nơi để: `fridge`/`freezer`/`pantry` hoặc `Tủ lạnh`/`Ngăn đông`/`T�
 | # | API | Auth | Body | Bí danh | Trả về |
 | --- | --- | --- | --- | --- | --- |
 | 30 | `POST fridge/` | Nhóm | `foodName` hoặc `foodId`, `quantity`, `unit?`, `useWithin?` (số ngày) hoặc `expiryDate?`, `storageLocation?`, `note?` | `location`, `unitName` | item |
-| 31 | `PUT fridge/` | Nhóm | `itemId`, `newQuantity?`, `newUnit?`, `newUseWithin?`/`newExpiryDate?`, `newNote?`, `newStorageLocation?`, `newFoodName?` | `id` | item |
-| 32 | `DELETE fridge/` | Nhóm | `foodName` (mọi món của thực phẩm đó) hoặc `itemId` | | `{ deleted: [id] }` |
+| 31 | `PUT fridge/` | Nhóm | `itemId`, `newQuantity?`, `newUnit?`, `newUseWithin?`/`newExpiryDate?`, `newNote?`, `newStorageLocation?`, `newFoodName?` | `id` | item. `newExpiryDate: null`, `newNote: null` = xóa hạn dùng, ghi chú |
+| 32 | `DELETE fridge/` | Nhóm | `foodName` (mọi món của thực phẩm đó) hoặc `itemId`; `used?` (`true` = đã dùng hết, tính vào tiêu thụ; mặc định là bỏ đi) | | `{ deleted: [id] }` |
 | 33 | `GET fridge/` | Nhóm | `?q&category&location` (`q` không phân biệt dấu) | | danh sách, hạn gần nhất trước |
 | 34 | `GET fridge/:foodName/` | Nhóm | | | danh sách của thực phẩm đó |
 
@@ -228,6 +235,8 @@ sao chép để dùng lại, hoặc mở lại bằng `PUT shopping/` với `sta
 | 41 | `PUT shopping/task/` | Nhóm | `taskId`, `newFoodName?`, `newQuantity?`, `newUnit?`, `newAssignToUsername?`, `isDone?` | | task |
 | 51 | `GET shopping/` *(mở rộng)* | Nhóm | `?status&date&mine` | | các list kèm `tasks` |
 | 52 | `PUT shopping/task/done/` *(mở rộng)* | Nhóm | `taskId`, `done?` (mặc định `true`, `false` = hoàn tác), `expiryDate?`, `storageLocation?`, `totalCost?` | | task; món được cộng vào tủ lạnh |
+| 67 | `PUT shopping/task/pick/` *(mở rộng)* | Nhóm | `taskId`, `picked?` (mặc định `true`) | | task (`isPicked`, `status: in_progress`); chưa vào tủ lạnh |
+| 68 | `POST shopping/finish/` *(mở rộng)* | Nhóm | `listId` | | list kèm `added`, `remaining`; món đã lấy được cộng vào tủ lạnh, món chưa lấy ở lại; chưa lấy món nào: `00900` |
 | 59 | `POST shopping/copy/` *(đề bài)* | Nhóm | `listId`, `newName?`, `date?`, `assignToUsername?` | `id`, `name`, `shoppingDate` | list mới (mã tạo mới), mọi món chưa mua; `skippedFoods` nếu có thực phẩm đã bị xóa |
 
 ## 9. Bữa ăn
@@ -239,11 +248,11 @@ Bữa: `breakfast`/`lunch`/`dinner` hoặc `sáng`/`trưa`/`tối`/`Bữa sáng`
 | --- | --- | --- | --- | --- | --- |
 | 42 | `POST meal/` | Nhóm | `foodName?`/`recipeId?`/`mealName?`, `timestamp` (ngày), `name` (bữa) | `date`, `mealType` | plan |
 | 43 | `DELETE meal/` | Nhóm | `planId` | | `{ planId }` |
-| 44 | `PUT meal/` | Nhóm | `planId`, `newFoodName?`, `newRecipeId?`, `newMealName?`, `newName?` (bữa), `newTimestamp?` | | plan. Không có `planId` thì tạo mới (app hiện gọi như vậy) |
+| 44 | `PUT meal/` | Nhóm | `planId`, `newFoodName?`, `newRecipeId?`, `newMealName?`, `newName?` (bữa), `newTimestamp?` | | plan. `newRecipeId: null` bỏ liên kết công thức. Không có `planId` thì tạo mới (app hiện gọi như vậy) |
 | 45 | `GET meal/` | Nhóm | `?date` (mặc định hôm nay) hoặc `?from&to` (xem theo tuần, tối đa 62 ngày) | | các plan theo bữa |
 | 60 | `POST meal/cook/` *(đề bài)* | Nhóm | `planId`, `force?`, `quantity?` + `unit?` (khi món là thực phẩm) | `id`, `mealId` | `{ meal, used, missing }` |
 
-`POST meal/cook/`: đánh dấu đã nấu và trừ nguyên liệu khỏi tủ lạnh (món hết hạn sớm dùng trước), ghi vào thống kê
+`POST meal/cook/`: đánh dấu đã nấu và trừ nguyên liệu khỏi tủ lạnh (món hết hạn sớm dùng trước, bỏ qua món đã quá hạn), ghi vào thống kê
 tiêu thụ. Món là công thức: lượng theo khẩu phần (`servings` của plan / `servings` của công thức). Thiếu nguyên liệu
 bắt buộc thì trả `00900` với `data.missing: [{ foodName, unitName, need, have }]`; gửi `force: true` để vẫn nấu với
 phần đang có. Nấu lần hai: `00909`. Xóa món đã nấu chỉ hủy mục đó, lịch sử tiêu thụ giữ nguyên.

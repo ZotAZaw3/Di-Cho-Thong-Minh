@@ -18,6 +18,33 @@ describe.skipIf(!hasDb)('Nhóm 9 · Bữa ăn', () => {
     expect((await call('post', '/meal/', leader.token).send({ mealName: 'X', mealType: 'bữa khuya' })).body.code).toBe('00316');
   });
 
+  it('nấu không trừ vào đồ đã hết hạn', async () => {
+    const { leader } = await newFamily();
+    const add = (quantity, expiryDate) => call('post', '/fridge/', leader.token).send({ foodName: 'Cam', quantity, expiryDate }).expect(201);
+    await add(5, '2020-01-01');
+    const plan = (await call('post', '/meal/', leader.token).send({ foodName: 'Cam', date: '2099-01-05', mealType: 'dinner' })).body.data;
+    const cook = () => call('post', '/meal/cook/', leader.token).send({ planId: plan.id, quantity: 2 });
+    expect((await cook()).body.data.missing).toEqual([expect.objectContaining({ foodName: 'Cam', have: 0 })]);
+    await add(2, '2099-01-01');
+    expect((await cook()).body.data.used).toEqual([expect.objectContaining({ quantity: 2 })]);
+    const left = (await call('get', '/fridge/', leader.token)).body.data;
+    expect(left).toEqual([expect.objectContaining({ quantity: 5, expiryDate: '2020-01-01' })]);
+  });
+
+  it('đổi món công thức sang món tự do: newRecipeId null bỏ liên kết, nấu không trừ nguyên liệu cũ', async () => {
+    const { leader } = await newFamily();
+    const recipe = (await call('get', '/recipe/', leader.token)).body.data[0];
+    const plan = (await call('post', '/meal/', leader.token).send({ recipeId: recipe.id, date: '2099-01-05', mealType: 'dinner' })).body.data;
+    const kept = await call('put', '/meal/', leader.token).send({ planId: plan.id, newDate: '2099-01-06' });
+    expect(kept.body.data.recipeId).toBe(recipe.id);
+    const other = (await call('post', '/meal/', leader.token).send({ recipeId: recipe.id, date: '2099-01-05', mealType: 'lunch' })).body.data;
+    const unlinked = await call('put', '/meal/', leader.token).send({ planId: other.id, newRecipeId: null });
+    expect(unlinked.body.data).toMatchObject({ mealName: recipe.name, recipeId: null });
+    const upd = await call('put', '/meal/', leader.token).send({ planId: plan.id, newMealName: 'Pizza', newRecipeId: null });
+    expect(upd.body.data).toMatchObject({ mealName: 'Pizza', recipeId: null, foodId: null });
+    expect((await call('post', '/meal/cook/', leader.token).send({ planId: plan.id })).body.data.used).toEqual([]);
+  });
+
   it('sửa (đổi ngày, đổi bữa) và xóa', async () => {
     const { leader } = await newFamily();
     const m = (await call('post', '/meal/', leader.token).send({ mealName: 'Cơm rang', date: '2099-04-01', mealType: 'breakfast' })).body.data;

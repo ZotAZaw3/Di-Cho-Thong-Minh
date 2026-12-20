@@ -105,6 +105,12 @@ class _AuthScreenState extends State<AuthScreen> {
                         const SizedBox(height: 16),
                         _ErrorBanner(message: auth.errorMessage!),
                       ],
+                      if (auth.needsVerification)
+                        TextButton.icon(
+                          onPressed: auth.isBusy ? null : () => _verify(auth),
+                          icon: const Icon(Icons.pin_outlined),
+                          label: const Text('Gửi lại mã và xác minh email'),
+                        ),
                       const SizedBox(height: 24),
                       ElevatedButton(
                         onPressed: auth.isBusy ? null : () => _login(auth),
@@ -149,6 +155,19 @@ class _AuthScreenState extends State<AuthScreen> {
         ),
       ),
     );
+  }
+
+  /// Người dùng thoát màn xác minh giữa chừng: gửi mã mới rồi mở lại.
+  Future<void> _verify(AuthProvider auth) async {
+    final email = _emailController.text.trim();
+    try {
+      await auth.resendVerificationCode(email);
+      if (!mounted) return;
+      await Navigator.of(context).push<void>(MaterialPageRoute<void>(
+          builder: (_) => EmailVerificationScreen(email: email)));
+    } catch (error) {
+      if (mounted) showToast(context, errorText(error));
+    }
   }
 
   Future<void> _login(AuthProvider auth) async {

@@ -41,6 +41,7 @@ export const device = withAliases(
 
 export const createGroup = withAliases({ name: ['groupName'] }, { name: optText(120) });
 export const memberRef = withAliases({ username: ['email', 'memberUsername', 'userName'] }, { username: text(254) });
+export const invitationRef = withAliases({ invitationId: ['id'] }, { invitationId: id });
 
 export const adminListUsers = z.object({ q: optText(100), status: z.enum(['active', 'blocked']).optional(), ...pagination });
 export const adminSetStatus = withAliases(

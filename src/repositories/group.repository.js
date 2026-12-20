@@ -1,13 +1,18 @@
 import { query, queryOne } from '../config/db.js';
 
-export const findActiveMembership = (userId, db) =>
-  queryOne(
-    `SELECT g.id, g.name, g.time_zone AS "timeZone", m.group_role AS role
-     FROM group_members m JOIN family_groups g ON g.id = m.group_id
-     WHERE m.user_id = $1 AND m.left_at IS NULL AND g.archived_at IS NULL`,
-    [userId],
-    db,
-  );
+const MEMBERSHIP = `SELECT g.id, g.name, g.time_zone AS "timeZone", m.group_role AS role,
+    (SELECT count(*)::int FROM group_members c WHERE c.group_id = g.id AND c.left_at IS NULL) AS "memberCount"
+  FROM group_members m JOIN family_groups g ON g.id = m.group_id
+  WHERE m.user_id = $1 AND m.left_at IS NULL AND g.archived_at IS NULL`;
+
+/** Mọi nhóm người dùng đang ở, vào trước xếp trước. */
+export const listMemberships = (userId, db) => query(`${MEMBERSHIP} ORDER BY m.joined_at, g.id`, [userId], db);
+
+export const findMembership = (userId, groupId, db) => queryOne(`${MEMBERSHIP} AND g.id = $2`, [userId, groupId], db);
+
+/** Khóa dòng nhóm trong transaction: chấp nhận lời mời và rời nhóm (có thể lưu trữ nhóm) chạy lần lượt. */
+export const lockActiveGroup = (groupId, db) =>
+  queryOne('SELECT id FROM family_groups WHERE id = $1 AND archived_at IS NULL FOR UPDATE', [groupId], db);
 
 export const insertGroup = (name, createdBy, db) =>
   queryOne('INSERT INTO family_groups (name, created_by) VALUES ($1, $2) RETURNING *', [name, createdBy], db);

@@ -75,38 +75,68 @@ class ApiClient {
   static const accessTokenKey = 'smart_grocery_access_token';
   static const refreshTokenKey = 'smart_grocery_refresh_token';
 
+  static const groupIdKey = 'smart_grocery_group_id';
+
   final FlutterSecureStorage _storage;
   final Dio _dio;
+
+  /// Nhóm gia đình đang chọn, gửi kèm mọi API để server biết đang thao tác trên nhóm nào.
+  String? groupId;
+
+  // Chốt nhóm ngay lúc gọi: gọi lại sau khi làm mới token vẫn đúng nhóm ban đầu.
+  Options _groupOptions() =>
+      Options(headers: {if (groupId != null) 'X-Group-Id': groupId});
+
+  /// Gọi khi server xác nhận phiên hiện tại không dùng được nữa (hết hạn, đổi mật khẩu
+  /// ở máy khác, bị khóa). Không gọi khi chỉ mất mạng.
+  void Function()? onSessionInvalid;
 
   Future<dynamic> getData(
     String path, {
     Map<String, dynamic>? queryParameters,
-  }) {
-    return _request(() => _dio.get<dynamic>(
+  }) async {
+    final group = groupId;
+    final options = _groupOptions();
+    final data = await _request(() => _dio.get<dynamic>(
           path,
           queryParameters: queryParameters,
+          options: options,
         ));
+    // Đã đổi nhóm trong lúc chờ: bỏ kết quả, không để dữ liệu nhóm cũ lẫn vào nhóm mới.
+    if (group != groupId && !_personalPaths.contains(path)) {
+      throw const ApiException(message: 'Đã chuyển sang nhóm gia đình khác.');
+    }
+    return data;
   }
+
+  /// API của riêng người dùng, không phụ thuộc nhóm đang chọn.
+  static const _personalPaths = {'user/', 'user/invitation/'};
 
   Future<dynamic> postData(
     String path, {
     Object? data,
   }) {
-    return _request(() => _dio.post<dynamic>(path, data: data));
+    final options = _groupOptions();
+    return _request(
+        () => _dio.post<dynamic>(path, data: data, options: options));
   }
 
   Future<dynamic> putData(
     String path, {
     Object? data,
   }) {
-    return _request(() => _dio.put<dynamic>(path, data: data));
+    final options = _groupOptions();
+    return _request(
+        () => _dio.put<dynamic>(path, data: data, options: options));
   }
 
   Future<dynamic> deleteData(
     String path, {
     Object? data,
   }) {
-    return _request(() => _dio.delete<dynamic>(path, data: data));
+    final options = _groupOptions();
+    return _request(
+        () => _dio.delete<dynamic>(path, data: data, options: options));
   }
 
   Future<dynamic> _request(
@@ -135,16 +165,29 @@ class ApiClient {
       final cause = error.error;
       final apiError = cause is ApiException ? cause : _toApiException(error);
       // Access token hết hạn (00011): đổi refresh token lấy token mới rồi gọi lại 1 lần.
-      if (!retried && apiError.code == '00011' && await _refreshSession()) {
-        return _request(request, retried: true);
+      final sent = error.requestOptions.headers['Authorization'];
+      if (apiError.isSessionInvalid && sent != null) {
+        final current = await _storage.read(key: accessTokenKey);
+        if (sent != 'Bearer $current') {
+          // Token đã được thay trong lúc chờ: thử lại bằng token mới, hoặc đã đăng xuất.
+          if (!retried && current != null) {
+            return _request(request, retried: true);
+          }
+          throw apiError;
+        }
+        final refreshed =
+            apiError.code == '00011' && !retried ? await _refreshSession() : false;
+        if (refreshed == true) return _request(request, retried: true);
+        if (refreshed == false) onSessionInvalid?.call();
       }
       throw apiError;
     }
   }
 
-  Future<bool>? _refreshing;
+  Future<bool?>? _refreshing;
 
-  Future<bool> _refreshSession() => _refreshing ??= () async {
+  /// true: đã có token mới; false: server từ chối; null: chưa biết (mất mạng, server lỗi).
+  Future<bool?> _refreshSession() => _refreshing ??= () async {
         try {
           final refresh = await _storage.read(key: refreshTokenKey);
           if (refresh == null || refresh.isEmpty) return false;
@@ -160,8 +203,11 @@ class ApiClient {
             await _storage.write(key: refreshTokenKey, value: next);
           }
           return true;
+        } on DioException catch (error) {
+          final status = error.response?.statusCode ?? 0;
+          return status == 400 || status == 401 || status == 403 ? false : null;
         } catch (_) {
-          return false;
+          return null;
         } finally {
           _refreshing = null;
         }

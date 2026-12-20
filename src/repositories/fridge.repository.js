@@ -36,17 +36,17 @@ export const insertItem = ({ groupId, foodId, quantityBase, expiresOn, location,
     db,
   );
 
-export const updateItem = (id, { foodId, quantityBase, expiresOn, clearExpiry, location, note }, db) =>
+export const updateItem = (id, { foodId, quantityBase, expiresOn, clearExpiry, location, note, clearNote }, db) =>
   query(
     `UPDATE fridge_items SET
        food_id = COALESCE($2, food_id),
        quantity_base = COALESCE($3, quantity_base),
        expires_on = CASE WHEN $5 THEN NULL ELSE COALESCE($4, expires_on) END,
        storage_location = COALESCE($6, storage_location),
-       location_note = COALESCE($7, location_note),
+       location_note = CASE WHEN $8 THEN NULL ELSE COALESCE($7, location_note) END,
        updated_at = now()
      WHERE id = $1`,
-    [id, foodId ?? null, quantityBase ?? null, expiresOn ?? null, Boolean(clearExpiry), location ?? null, note ?? null],
+    [id, foodId ?? null, quantityBase ?? null, expiresOn ?? null, Boolean(clearExpiry), location ?? null, note ?? null, Boolean(clearNote)],
     db,
   );
 
@@ -91,11 +91,12 @@ export async function insertLog(log, db) {
 export const findLogByKey = (groupId, key, db) =>
   queryOne('SELECT * FROM inventory_logs WHERE group_id = $1 AND idempotency_key = $2', [groupId, key], db);
 
-/** Các món còn của một thực phẩm, hết hạn sớm nhất trước (dùng trước), khóa để trừ số lượng. */
-export const lockStock = (groupId, foodId, db) =>
+/** Các món còn dùng được (chưa quá hạn tính tới ngày `day`) của một thực phẩm, hết hạn sớm nhất trước (dùng trước), khóa để trừ số lượng. */
+export const lockStock = (groupId, foodId, day, db) =>
   query(
     `SELECT id, quantity_base FROM fridge_items WHERE group_id = $1 AND food_id = $2 AND quantity_base > 0
+       AND (expires_on IS NULL OR expires_on >= $3::date)
      ORDER BY expires_on NULLS LAST, id FOR UPDATE`,
-    [groupId, foodId],
+    [groupId, foodId, day],
     db,
   );

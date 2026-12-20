@@ -36,7 +36,8 @@ export const updatePlan = z.preprocess(
     {
       planId: id.optional(),
       newFoodName: optText(160),
-      newRecipeId: id.optional(),
+      // null = bỏ liên kết công thức / thực phẩm, chỉ còn tên món tự do.
+      newRecipeId: id.nullable().optional(),
       newMealName: optText(160),
       newMealType: mealType.optional(),
       newDate: date.optional(),

@@ -3,7 +3,13 @@ import { STORAGE_LABELS, MEAL_LABELS } from './common.js';
 // Chuyển dòng DB → JSON trả cho app (camelCase). Mọi đối tượng đều có `id`;
 // thêm các tên trường mà tài liệu API / app đang dùng (listId, taskId, foodName...) để app đọc được.
 
-export const presentUser = (u, group = null) =>
+const presentGroup = (g) => ({ id: g.id, name: g.name, role: g.role, memberCount: g.memberCount });
+
+/**
+ * `groups`: mọi nhóm đang ở, app cho người dùng chọn. `group` giữ theo tài liệu: nhóm duy nhất, null khi chưa có
+ * nhóm hoặc ở nhiều nhóm (lúc đó phải chọn).
+ */
+export const presentUser = (u, groups = []) =>
   u && {
     id: u.id,
     email: u.email,
@@ -15,7 +21,8 @@ export const presentUser = (u, group = null) =>
     role: u.system_role,
     status: u.account_status,
     createdAt: u.created_at,
-    group: group && { id: group.id, name: group.name, role: group.role },
+    group: groups.length === 1 ? presentGroup(groups[0]) : null,
+    groups: groups.map(presentGroup),
   };
 
 export const presentMember = (m) => ({
@@ -26,6 +33,23 @@ export const presentMember = (m) => ({
   avatarUrl: m.avatar_url,
   role: m.group_role,
   joinedAt: m.joined_at,
+});
+
+/** Lời mời nhận được (người được mời xem). */
+export const presentReceivedInvitation = (i) => ({
+  id: i.id,
+  invitationId: i.id,
+  group: { id: i.group_id, name: i.group_name, memberCount: i.member_count },
+  invitedBy: { name: i.inviter_name, username: i.inviter_username },
+  createdAt: i.created_at,
+});
+
+/** Lời mời đã gửi (trưởng nhóm xem). */
+export const presentSentInvitation = (i) => ({
+  id: i.id,
+  invitationId: i.id,
+  user: { id: i.user_id, name: i.full_name, username: i.username, email: i.email, avatarUrl: i.avatar_url },
+  createdAt: i.created_at,
 });
 
 export const presentOption = (r) => ({ id: r.id, name: r.name, ...(r.code ? { code: r.code } : {}) });
@@ -84,6 +108,7 @@ export const presentTask = (t) => ({
   status: t.task_status,
   completed: t.task_status === 'done',
   isDone: t.task_status === 'done',
+  isPicked: t.task_status === 'in_progress',
   completedAt: t.completed_at,
   assignee: t.assigned_to ? { id: t.assigned_to, name: t.assignee_name } : null,
 });

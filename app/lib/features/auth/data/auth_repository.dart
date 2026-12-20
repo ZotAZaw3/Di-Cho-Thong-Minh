@@ -112,8 +112,27 @@ class AuthRepository {
     } catch (_) {
       // Đăng xuất phía máy vẫn tiếp tục khi server lỗi.
     }
+    await clearSession();
+  }
+
+  /// Xóa phiên trên máy, không gọi server.
+  Future<void> clearSession() async {
     await _storage.delete(key: ApiClient.accessTokenKey);
     await _storage.delete(key: ApiClient.refreshTokenKey);
+    await selectGroup(null);
+  }
+
+  /// Nhóm gia đình dùng lần trước (mở lại app thì vào thẳng nhóm này).
+  Future<String?> readGroupId() => _storage.read(key: ApiClient.groupIdKey);
+
+  /// Đổi nhóm đang chọn (null: chưa chọn) và nhớ lại cho lần mở app sau.
+  Future<void> selectGroup(String? groupId) async {
+    _api.groupId = groupId;
+    if (groupId == null) {
+      await _storage.delete(key: ApiClient.groupIdKey);
+    } else {
+      await _storage.write(key: ApiClient.groupIdKey, value: groupId);
+    }
   }
 
   String? _readToken(Map<String, dynamic> data) {

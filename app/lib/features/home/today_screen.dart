@@ -30,7 +30,7 @@ class TodayScreen extends StatelessWidget {
     final openLists = grocery.shoppingLists.where((l) => !l.isFinished).toList()
       ..sort((a, b) =>
           (a.date ?? DateTime(9999)).compareTo(b.date ?? DateTime(9999)));
-    final toBuy = openLists.expand((l) => l.tasks).where((t) => !t.completed);
+    final toBuy = openLists.expand((l) => l.tasks).where((t) => t.isTodo);
     final cookable = grocery.suggestions.where((s) => s.canCook).toList();
     final hour = DateTime.now().hour;
     final greeting = hour < 11
@@ -140,15 +140,18 @@ class TodayScreen extends StatelessWidget {
           ? const _Muted('Chưa có danh sách nào đang mở.')
           : Wrap(spacing: 8, runSpacing: 8, children: [
               for (final task
-                  in openLists.first.tasks.where((t) => !t.completed).take(12))
+                  in openLists.first.tasks.where((t) => t.isTodo).take(12))
                 Chip(
                   avatar: const Icon(Icons.circle_outlined, size: 16),
                   label: Text('${task.name} · ${task.amountLabel}'),
                   backgroundColor: AppColors.blueLight,
                   side: BorderSide.none,
                 ),
-              if (openLists.first.tasks.every((t) => t.completed))
-                const _Muted('Danh sách trống, thêm món cần mua nhé.'),
+              if (openLists.first.tasks.isEmpty)
+                const _Muted('Danh sách trống, thêm món cần mua nhé.')
+              else if (!openLists.first.tasks.any((t) => t.isTodo))
+                const _Muted(
+                    'Đã lấy đủ. Mở danh sách và bấm "Hoàn tất đi chợ" để thêm vào tủ.'),
             ]),
     );
 

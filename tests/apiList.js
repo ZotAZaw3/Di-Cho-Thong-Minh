@@ -79,4 +79,10 @@ export const SRS_APIS = [
   [65, 'DELETE', '/admin/food/'],
   [66, 'GET', '/admin/config/'],
   [66, 'PUT', '/admin/config/'],
+  [67, 'PUT', '/shopping/task/pick/'],
+  [68, 'POST', '/shopping/finish/'],
+  [69, 'GET', '/user/invitation/'],
+  [70, 'POST', '/user/invitation/accept/'],
+  [71, 'POST', '/user/invitation/decline/'],
+  [72, 'DELETE', '/user/group/invitation/'],
 ];

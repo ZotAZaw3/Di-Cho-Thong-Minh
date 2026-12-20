@@ -5,6 +5,7 @@ import '../../app/theme/app_theme.dart';
 import '../../shared/widgets/app_components.dart';
 import '../grocery/data/grocery_models.dart';
 import '../grocery/state/grocery_provider.dart';
+import '../more/ensure_food.dart';
 
 const storageLocations = ['Tủ lạnh', 'Ngăn đông', 'Tủ bếp'];
 
@@ -105,7 +106,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
             icon: Icons.kitchen_outlined,
             title: 'Tủ lạnh đang trống',
             message:
-                'Thêm đồ vừa mua, hoặc đánh dấu "Đã mua" trong danh sách đi chợ để tự thêm vào đây.',
+                'Thêm đồ vừa mua, hoặc bấm "Hoàn tất đi chợ" trong danh sách đi chợ để tự thêm vào đây.',
             actionLabel: 'Thêm thực phẩm',
             onAction: () => showAddFridgeItem(context),
           )
@@ -174,6 +175,26 @@ class _FridgeScreenState extends State<FridgeScreen> {
 
   Future<void> _showDetails(BuildContext context, FridgeItem item) {
     final grocery = context.read<GroceryProvider>();
+    Future<void> remove(BuildContext ctx, {required bool used}) async {
+      final ok = await confirmAction(ctx,
+          title: used ? 'Đã dùng hết ${item.name}?' : 'Bỏ đi ${item.name}?',
+          message: used
+              ? 'Món này sẽ được bỏ khỏi tủ lạnh.'
+              : 'Món này sẽ được bỏ khỏi tủ lạnh và tính vào thống kê bỏ đi.',
+          confirmLabel: used ? 'Đã dùng hết' : 'Bỏ đi',
+          destructive: !used);
+      if (!ok) return;
+      try {
+        await grocery.deleteFridgeItem(item.id, used: used);
+        if (ctx.mounted) Navigator.pop(ctx);
+        if (context.mounted) {
+          showToast(context, 'Đã bỏ ${item.name} khỏi tủ lạnh');
+        }
+      } catch (error) {
+        if (ctx.mounted) showToast(ctx, errorText(error));
+      }
+    }
+
     return showAdaptiveForm<void>(
       context: context,
       title: item.name,
@@ -208,28 +229,19 @@ class _FridgeScreenState extends State<FridgeScreen> {
             Expanded(
               child: FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: AppColors.green),
-                onPressed: () async {
-                  final ok = await confirmAction(ctx,
-                      title: 'Đã dùng hết ${item.name}?',
-                      message: 'Món này sẽ được bỏ khỏi tủ lạnh.',
-                      confirmLabel: 'Đã dùng hết',
-                      destructive: false);
-                  if (!ok) return;
-                  try {
-                    await grocery.deleteFridgeItem(item.id);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    if (context.mounted) {
-                      showToast(context, 'Đã bỏ ${item.name} khỏi tủ lạnh');
-                    }
-                  } catch (error) {
-                    if (ctx.mounted) showToast(ctx, errorText(error));
-                  }
-                },
+                onPressed: () => remove(ctx, used: true),
                 icon: const Icon(Icons.check_rounded),
                 label: const Text('Đã dùng hết'),
               ),
             ),
           ]),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: AppColors.red),
+            onPressed: () => remove(ctx, used: false),
+            icon: const Icon(Icons.delete_outline),
+            label: const Text('Bỏ đi (hỏng, hết hạn)'),
+          ),
         ],
       ),
     );
@@ -285,7 +297,7 @@ class _FridgeScreenState extends State<FridgeScreen> {
             onPressed: busy
                 ? null
                 : () async {
-                    final value = double.tryParse(quantity.text.trim());
+                    final value = parseQuantity(quantity.text);
                     if (value == null || value < 0) {
                       showToast(ctx, 'Số lượng không hợp lệ');
                       return;
@@ -389,7 +401,7 @@ Future<void> showAddFridgeItem(BuildContext context, {String? foodName}) async {
             onPressed: busy
                 ? null
                 : () async {
-                    final amount = double.tryParse(quantity.text.trim());
+                    final amount = parseQuantity(quantity.text);
                     if (name.trim().isEmpty) {
                       showToast(ctx, 'Nhập tên thực phẩm');
                       return;
@@ -398,23 +410,24 @@ Future<void> showAddFridgeItem(BuildContext context, {String? foodName}) async {
                       showToast(ctx, 'Số lượng phải lớn hơn 0');
                       return;
                     }
-                    if (food == null && effectiveUnit.isEmpty) {
-                      showToast(ctx, 'Chọn đơn vị cho món mới');
-                      return;
-                    }
+                    final target =
+                        await ensureFood(ctx, name, unit: effectiveUnit);
+                    if (target == null || !ctx.mounted) return;
                     setState(() => busy = true);
                     try {
                       await grocery.addFridgeItem(
-                        foodId: food?.id ?? '',
-                        foodName: food?.name ?? name.trim(),
+                        foodId: target.id,
+                        foodName: target.name,
                         quantity: quantity.text.trim(),
-                        unit: effectiveUnit,
+                        unit: target.accepts(effectiveUnit)
+                            ? effectiveUnit
+                            : target.unit,
                         expiryDate: expiry == null ? '' : isoDate(expiry!),
                         storageLocation: location,
                       );
                       if (ctx.mounted) Navigator.pop(ctx);
                       if (context.mounted) {
-                        showToast(context, 'Đã thêm ${name.trim()} vào tủ');
+                        showToast(context, 'Đã thêm ${target.name} vào tủ');
                       }
                     } catch (error) {
                       if (ctx.mounted) {

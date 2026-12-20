@@ -2,13 +2,14 @@ import { withTransaction } from '../config/db.js';
 import { auth, storage } from './gateways/index.js';
 import * as users from '../repositories/user.repository.js';
 import * as groups from '../repositories/group.repository.js';
+import * as invitations from '../repositories/invitation.repository.js';
 import { presentUser } from '../models/presenters.js';
 import { ApiError } from '../utils/response.js';
 
 // Nhóm 2 (Tài khoản) + Get/Delete user + API mở rộng #50 (FCM token), #53 (admin quản lý tài khoản).
 
 export async function getProfile(user) {
-  return presentUser(user, await groups.findActiveMembership(user.id));
+  return presentUser(user, await groups.listMemberships(user.id));
 }
 
 export async function editProfile(user, { name, username, language }, file, req) {
@@ -17,16 +18,17 @@ export async function editProfile(user, { name, username, language }, file, req)
   }
   const avatarUrl = file ? await storage().upload('avatars', file, req) : undefined;
   const updated = await users.updateUser(user.id, { fullName: name, username, language, avatarUrl });
-  return presentUser(updated, await groups.findActiveMembership(user.id));
+  return presentUser(updated, await groups.listMemberships(user.id));
 }
 
 /**
- * Rời nhóm đang ở. Trưởng nhóm rời đi thì thành viên vào sớm nhất lên làm trưởng nhóm; không còn ai thì
+ * Rời một nhóm. Trưởng nhóm rời đi thì thành viên vào sớm nhất lên làm trưởng nhóm; không còn ai thì
  * nhóm được lưu trữ. Việc chưa xong của người rời đi chuyển cho trưởng nhóm.
  * @returns {Promise<void>}
  */
-export async function leaveCurrentGroup(userId, db) {
-  const membership = await groups.findActiveMembership(userId, db);
+export async function leaveGroup(userId, groupId, db) {
+  await groups.lockActiveGroup(groupId, db);
+  const membership = await groups.findMembership(userId, groupId, db);
   if (!membership) return;
   await groups.markLeft(membership.id, userId, db);
   let leaderId = membership.role === 'leader' ? undefined : await groups.findLeaderId(membership.id, db);
@@ -37,6 +39,7 @@ export async function leaveCurrentGroup(userId, db) {
       leaderId = next.id;
     } else {
       await groups.archiveGroup(membership.id, db);
+      await invitations.cancelAllOfGroup(membership.id, db);
     }
   }
   if (leaderId) await groups.reassignOpenWork(membership.id, userId, leaderId, db);
@@ -44,7 +47,8 @@ export async function leaveCurrentGroup(userId, db) {
 
 export async function deleteAccount(user) {
   await withTransaction(async (db) => {
-    await leaveCurrentGroup(user.id, db);
+    for (const group of await groups.listMemberships(user.id, db)) await leaveGroup(user.id, group.id, db);
+    await invitations.cancelAllOfUser(user.id, db);
     await users.deleteDeviceTokensOfUser(user.id, db);
     await users.anonymizeUser(user.id, db);
   });

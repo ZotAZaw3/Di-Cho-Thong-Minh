@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../../app/theme/app_theme.dart';
@@ -7,7 +6,7 @@ import '../../shared/widgets/app_components.dart';
 import '../auth/state/auth_provider.dart';
 import 'state/group_provider.dart';
 
-/// Nhóm gia đình: thành viên, thêm theo username, đổi trưởng nhóm, rời nhóm.
+/// Nhóm gia đình: thành viên, mời theo username, đổi trưởng nhóm, rời nhóm.
 class GroupScreen extends StatefulWidget {
   const GroupScreen({super.key});
 
@@ -59,14 +58,14 @@ class _GroupScreenState extends State<GroupScreen> {
                     style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 4),
                 const Text(
-                    'Nhập username hoặc email của người đó (họ xem trong mục Tài khoản).',
+                    'Nhập username hoặc email của người đó (họ xem trong mục Tài khoản). Họ chấp nhận lời mời thì mới vào nhóm.',
                     style: TextStyle(color: AppColors.muted, fontSize: 12)),
                 const SizedBox(height: 10),
                 Row(children: [
                   Expanded(
                     child: TextField(
                       controller: _username,
-                      onSubmitted: (_) => _add(group),
+                      onSubmitted: (_) => _invite(group),
                       decoration: const InputDecoration(
                           hintText: 'VD: minhanh',
                           prefixIcon: Icon(Icons.person_add_alt_1_outlined)),
@@ -77,14 +76,46 @@ class _GroupScreenState extends State<GroupScreen> {
                     style: FilledButton.styleFrom(
                         backgroundColor: AppColors.green,
                         minimumSize: const Size(0, 52)),
-                    onPressed: () => _add(group),
-                    child: const Text('Thêm'),
+                    onPressed: () => _invite(group),
+                    child: const Text('Mời'),
                   ),
                 ]),
               ],
             ),
           ),
           const SizedBox(height: 14),
+          if (group.sentInvitations.isNotEmpty) ...[
+            SurfaceCard(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+                    child: Text('Đang chờ chấp nhận',
+                        style: Theme.of(context).textTheme.titleMedium),
+                  ),
+                  for (final i in group.sentInvitations)
+                    ListTile(
+                      leading: PersonAvatar(
+                          name: i.name, size: 40, color: AppColors.muted),
+                      title: Text(i.name,
+                          style: const TextStyle(fontWeight: FontWeight.w600)),
+                      subtitle: Text(i.username.contains('@')
+                          ? i.username
+                          : '@${i.username}'),
+                      trailing: TextButton(
+                        style: TextButton.styleFrom(
+                            foregroundColor: AppColors.red),
+                        onPressed: () => _cancelInvitation(group, i),
+                        child: const Text('Thu hồi'),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+          ],
         ],
         SurfaceCard(
           padding: const EdgeInsets.symmetric(vertical: 6),
@@ -98,7 +129,7 @@ class _GroupScreenState extends State<GroupScreen> {
                 title: Text(
                     m.username == auth.username ? '${m.name} (bạn)' : m.name,
                     style: const TextStyle(fontWeight: FontWeight.w600)),
-                subtitle: Text('@${m.username}'),
+                subtitle: Text(m.username.contains('@') ? m.username : '@${m.username}'),
                 trailing: m.isLeader
                     ? const Pill('Trưởng nhóm', color: AppColors.orange)
                     : isLeader
@@ -143,13 +174,22 @@ class _GroupScreenState extends State<GroupScreen> {
     );
   }
 
-  Future<void> _add(GroupProvider group) async {
+  Future<void> _invite(GroupProvider group) async {
     final username = _username.text.trim();
     if (username.isEmpty) return;
     try {
-      await group.addMember(username);
+      await group.inviteMember(username);
       _username.clear();
-      if (mounted) showToast(context, 'Đã thêm $username vào nhóm');
+      if (mounted) showToast(context, 'Đã gửi lời mời tới $username');
+    } catch (error) {
+      if (mounted) showToast(context, errorText(error));
+    }
+  }
+
+  Future<void> _cancelInvitation(GroupProvider group, SentInvitation i) async {
+    try {
+      await group.cancelInvitation(i.id);
+      if (mounted) showToast(context, 'Đã thu hồi lời mời');
     } catch (error) {
       if (mounted) showToast(context, errorText(error));
     }
@@ -177,115 +217,5 @@ class _GroupScreenState extends State<GroupScreen> {
     } catch (error) {
       if (mounted) showToast(context, errorText(error));
     }
-  }
-}
-
-/// Màn chào khi chưa có nhóm: tạo nhóm mới hoặc chia sẻ username để được mời.
-class NoGroupView extends StatefulWidget {
-  const NoGroupView({super.key});
-
-  @override
-  State<NoGroupView> createState() => _NoGroupViewState();
-}
-
-class _NoGroupViewState extends State<NoGroupView> {
-  final _name = TextEditingController(text: 'Nhà mình');
-  bool _busy = false;
-
-  @override
-  void dispose() {
-    _name.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final auth = context.watch<AuthProvider>();
-    return PageBody(
-      maxWidth: 560,
-      children: [
-        const SizedBox(height: 24),
-        const Center(child: BrandMark()),
-        const SizedBox(height: 16),
-        Text('Chào ${auth.displayName}!',
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.headlineSmall),
-        const SizedBox(height: 6),
-        const Text(
-          'Tủ lạnh, danh sách đi chợ và thực đơn được chia sẻ trong một nhóm gia đình. Tạo nhóm mới hoặc nhờ người nhà thêm bạn vào.',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: AppColors.muted),
-        ),
-        const SizedBox(height: 24),
-        SurfaceCard(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text('Tạo nhóm mới', style: Theme.of(context).textTheme.titleMedium),
-              const SizedBox(height: 10),
-              TextField(
-                controller: _name,
-                decoration: const InputDecoration(labelText: 'Tên nhóm'),
-              ),
-              const SizedBox(height: 12),
-              FilledButton(
-                style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.green,
-                    minimumSize: const Size.fromHeight(48)),
-                onPressed: _busy
-                    ? null
-                    : () async {
-                        setState(() => _busy = true);
-                        try {
-                          await context
-                              .read<GroupProvider>()
-                              .createGroup(_name.text.trim());
-                          await auth.refreshUser();
-                        } catch (error) {
-                          if (context.mounted) {
-                            showToast(context, errorText(error));
-                          }
-                        }
-                        if (mounted) setState(() => _busy = false);
-                      },
-                child: const Text('Tạo nhóm và bắt đầu'),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 14),
-        SurfaceCard(
-          child: Row(children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Hoặc gửi username này cho trưởng nhóm',
-                    style: TextStyle(color: AppColors.muted, fontSize: 12)),
-                const SizedBox(height: 4),
-                Text(auth.username,
-                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
-              ]),
-            ),
-            IconButton(
-              tooltip: 'Sao chép',
-              onPressed: () {
-                Clipboard.setData(ClipboardData(text: auth.username));
-                showToast(context, 'Đã sao chép username');
-              },
-              icon: const Icon(Icons.copy_rounded),
-            ),
-            IconButton(
-              tooltip: 'Kiểm tra lại',
-              onPressed: () => auth.refreshUser(),
-              icon: const Icon(Icons.refresh_rounded),
-            ),
-          ]),
-        ),
-        const SizedBox(height: 16),
-        Center(
-          child: TextButton(
-              onPressed: auth.logout, child: const Text('Đăng xuất')),
-        ),
-      ],
-    );
   }
 }
